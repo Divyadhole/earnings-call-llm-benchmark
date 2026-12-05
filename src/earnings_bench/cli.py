@@ -104,6 +104,19 @@ def run_benchmark_cmd(models, strategies, out) -> None:
     click.echo(f"Would write to: {out}")
 
 
+@main.command("report")
+@click.option("--runs", type=click.Path(path_type=Path),
+              default=Path("data/benchmark_runs/latest.csv"))
+@click.option("--out", type=click.Path(path_type=Path),
+              default=Path("docs/benchmark_results.md"))
+def report_cmd(runs: Path, out: Path) -> None:
+    """Generate docs/benchmark_results.md from a benchmark-runs CSV."""
+    from earnings_bench.evals.report import generate
+
+    path = generate(runs, out)
+    click.echo(f"wrote {path}")
+
+
 # -- W3 ------------------------------------------------------------------------
 
 @main.command("train-price-direction")
