@@ -128,5 +128,44 @@ def fit_topics_cmd() -> None:
     click.echo("Fits BERTopic over chunked transcripts. See src/earnings_bench/ml/topic_drift.py")
 
 
+# -- W4 ------------------------------------------------------------------------
+
+@main.command("run-agent")
+@click.option("--question", required=True)
+def run_agent_cmd(question: str) -> None:
+    """Run the LangGraph agent against one question (requires the agent extras)."""
+    from earnings_bench.agent.graph import build_graph
+    from earnings_bench.agent.state import AgentState
+
+    graph = build_graph()
+    final = graph.invoke(AgentState(question=question))
+    click.echo(final.get("final_answer", "(no answer)"))
+
+
+@main.command("eval-agent")
+@click.option("--questions", type=click.Path(path_type=Path),
+              default=Path("data/agent_eval/questions.jsonl"))
+def eval_agent_cmd(questions: Path) -> None:
+    """Score the agent against the gold question set."""
+    from earnings_bench.agent.evals import load_gold_questions
+
+    gold = load_gold_questions(questions)
+    click.echo(f"Loaded {len(gold)} gold questions from {questions}")
+    click.echo("Wire up the runner to call build_graph() per question "
+               "and aggregate_report() over results.")
+
+
+# -- W5 ------------------------------------------------------------------------
+
+@main.command()
+def dashboard() -> None:
+    """Launch the Streamlit dashboard."""
+    import subprocess
+    import sys
+
+    cmd = [sys.executable, "-m", "streamlit", "run", "src/earnings_bench/dashboard/app.py"]
+    subprocess.run(cmd, check=False)
+
+
 if __name__ == "__main__":
     main()

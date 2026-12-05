@@ -1,4 +1,5 @@
-.PHONY: install install-all test lint format dbt-run dbt-test universe clean
+.PHONY: install install-all test lint format dbt-run dbt-test universe \
+        dashboard reproduce drift-report launch-check clean
 
 install:
 	pip install -e ".[dev]"
@@ -25,6 +26,18 @@ dbt-run:
 
 dbt-test:
 	cd dbt_project && dbt test
+
+dashboard:
+	streamlit run src/earnings_bench/dashboard/app.py
+
+drift-report:
+	python -c "from earnings_bench.ml.evidently_reports import quarterly_drift_report; print('Call with (reference, current) DataFrames.')"
+
+reproduce: install-all dbt-run test
+	@echo "Reproduction target — extend to run benchmark + agent eval + ML training."
+
+launch-check:
+	bash scripts/launch.sh
 
 clean:
 	rm -rf .pytest_cache .ruff_cache .mypy_cache build dist *.egg-info

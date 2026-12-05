@@ -1,0 +1,35 @@
+name: quarterly-drift
+
+on:
+  schedule:
+    # 09:00 UTC on the 15th of Jan, Apr, Jul, Oct — post-earnings-season refresh
+    - cron: "0 9 15 1,4,7,10 *"
+  workflow_dispatch: {}
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,ml]"
+
+      - name: Generate drift reports
+        run: |
+          mkdir -p reports/evidently
+          # Hook in the real quarterly runner once W2+W3 data is populated.
+          echo "Drift generation runs here (see earnings_bench.ml.evidently_reports)."
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidently-drift-reports
+          path: reports/evidently

@@ -29,7 +29,9 @@ A public benchmark evaluating how reliably LLMs extract financial facts from SEC
 │   ├── prompts/              # Zero-shot, few-shot, tool-augmented
 │   ├── models/               # LLM registry (LiteLLM)
 │   ├── evals/                # Extraction runner + scoring + bootstrap CIs
-│   └── ml/                   # XGBoost, ridge, BERTopic + MLflow + Evidently
+│   ├── ml/                   # XGBoost, ridge, BERTopic + MLflow + Evidently
+│   ├── agent/                # LangGraph state machine, 6-tool belt, verifier, evals
+│   └── dashboard/            # Streamlit multi-page UI (Leaderboard, Agent, ML, Drift)
 ├── data/ground_truth/        # Tier-A reconciled CSVs
 ├── docs/                     # Methodology + reconciliation guide
 └── tests/                    # pytest + hypothesis
