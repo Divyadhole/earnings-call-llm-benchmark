@@ -21,6 +21,9 @@ format:
 universe:
 	python -m earnings_bench.ingest.universe
 
+tier-a-batch:
+	python scripts/make_reconciliation_batch.py
+
 dbt-run:
 	cd dbt_project && dbt seed && dbt run
 
