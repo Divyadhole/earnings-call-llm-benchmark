@@ -73,6 +73,13 @@ def _close(a: Decimal | None, b: Decimal | None, rel: float = 0.005) -> bool:
     return abs(a - b) <= abs(b) * Decimal(str(rel))
 
 
+def _close_any_scale(a: Decimal | None, b: Decimal | None) -> bool:
+    """For unit-less fields (segment values): 44600000000 matches 44.6 (billions)."""
+    if a is None or b is None:
+        return False
+    return any(_close(a, b * Decimal(m)) or _close(a * Decimal(m), b) for m in (1, 10**3, 10**6, 10**9))
+
+
 def _same_unit_or_close(gv: Decimal | None, pv: Decimal | None, gu, pu) -> bool:
     """Equal after unit scaling, or equal as bare numbers (models often drop the unit)."""
     return _close(_scaled(pv, pu), _scaled(gv, gu)) or _close(pv, gv)
@@ -95,10 +102,11 @@ def _matches(gt: Fact, pred: Fact) -> bool:
         assert isinstance(pred, SegmentResult)
         if not _tokens(gt.segment_name) & _tokens(pred.segment_name):
             return False
-        value_ok = gt.value is None or _close(pred.value, gt.value)
-        yoy_ok = gt.yoy_change_pct is None or _close(pred.yoy_change_pct, gt.yoy_change_pct)
+        value_ok = gt.value is None or pred.value is None or _close_any_scale(pred.value, gt.value)
+        yoy_ok = (gt.yoy_change_pct is None or pred.yoy_change_pct is None
+                  or _close(pred.yoy_change_pct, gt.yoy_change_pct))
         # need at least one number to agree, and none to contradict
-        agrees = (gt.value is not None and _close(pred.value, gt.value)) or (
+        agrees = (gt.value is not None and _close_any_scale(pred.value, gt.value)) or (
             gt.yoy_change_pct is not None and _close(pred.yoy_change_pct, gt.yoy_change_pct))
         return agrees and value_ok and yoy_ok
     assert isinstance(gt, ManagementCommentary) and isinstance(pred, ManagementCommentary)
@@ -130,7 +138,13 @@ def _in_text(v: Decimal, text: str) -> bool:
 
 
 def is_fabricated(f: Fact, transcript_text: str) -> bool:
-    return any(not _in_text(v, transcript_text) for v in _numbers(f))
+    """A number counts as grounded if it, or the same amount in another unit
+    (94000000000 vs "94 billion"), appears in the transcript."""
+    def grounded(v: Decimal) -> bool:
+        cands = [v] + [v / Decimal(d) for d in (10**3, 10**6, 10**9) if abs(v) >= d]
+        return any(_in_text(c, transcript_text) for c in cands)
+
+    return any(not grounded(v) for v in _numbers(f))
 
 
 @dataclass

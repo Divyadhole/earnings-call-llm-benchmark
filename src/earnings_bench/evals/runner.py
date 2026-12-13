@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -49,6 +50,10 @@ def run_grid(
     models = models or all_models()
     strategy_names = strategies or list(STRATEGIES.keys())
     rows: list[BenchmarkRow] = []
+    raw_log = out_path.with_name(out_path.stem + "_raw.jsonl") if out_path else None
+    if raw_log:
+        raw_log.parent.mkdir(parents=True, exist_ok=True)
+        raw_log.write_text("")
 
     for ticker, fy, fq, text, call_date in transcripts:
         gt = ground_truth.get((ticker, fy, fq))
@@ -58,6 +63,11 @@ def run_grid(
             for sname in strategy_names:
                 strategy = STRATEGIES[sname]()
                 res: ExtractionResult = run_extraction(model, strategy, text, ticker, fy, fq, call_date)
+                if raw_log:
+                    with raw_log.open("a") as f:
+                        f.write(json.dumps({"model": model.display_name, "prompt_strategy": sname, "ticker": ticker,
+                                            "fiscal_year": fy, "fiscal_quarter": fq, "error": res.error,
+                                            "raw_response": res.raw_response}) + "\n")
                 score: ScoringResult = score_extraction(res.record, gt, res.cost_usd, transcript_text=text)
                 rows.append(
                     BenchmarkRow(

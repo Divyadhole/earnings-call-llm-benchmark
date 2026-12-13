@@ -44,7 +44,7 @@ def run_extraction(
     call_date: date,
 ) -> ExtractionResult:
     """Call one LLM once with one prompt strategy. Returns a typed result."""
-    if completion is None:
+    if completion is None and not model.is_local:
         raise ImportError("Install the `llm` extra to get litellm")
 
     messages = strategy.build_messages(transcript_text, ticker)
@@ -55,18 +55,25 @@ def run_extraction(
     in_tok = out_tok = 0
 
     try:
-        resp = completion(
-            model=model.id,
-            messages=messages,
-            response_format={"type": "json_object"},
-            temperature=0.0,
-        )
-        raw = resp.choices[0].message.content or ""
-        usage = getattr(resp, "usage", None)
-        if usage:
-            in_tok = usage.prompt_tokens
-            out_tok = usage.completion_tokens
-        record = strategy.parse(raw, ticker, call_date)
+        if model.is_local:
+            from earnings_bench.models import ollama_client
+
+            out = ollama_client.chat(model.id, messages, json_mode=True)
+            raw, in_tok, out_tok = out.content, out.input_tokens, out.output_tokens
+        else:
+            resp = completion(
+                model=model.id,
+                messages=messages,
+                response_format={"type": "json_object"},
+                temperature=0.0,
+            )
+            raw = resp.choices[0].message.content or ""
+            usage = getattr(resp, "usage", None)
+            if usage:
+                in_tok = usage.prompt_tokens
+                out_tok = usage.completion_tokens
+        record = strategy.parse(raw, ticker, call_date,
+                                {"fiscal_year": fiscal_year, "fiscal_quarter": fiscal_quarter})
     except Exception as e:  # noqa: BLE001 — surface any model/parse error
         error = f"{type(e).__name__}: {e}"
 

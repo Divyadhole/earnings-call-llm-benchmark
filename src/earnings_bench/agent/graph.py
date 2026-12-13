@@ -38,7 +38,7 @@ MAX_TRAJECTORY_LENGTH = 8  # guardrail from the project spec
 MAX_TOOL_ROUNDS = 4
 
 AGENT_MODEL_ENV = "AGENT_MODEL"
-DEFAULT_AGENT_MODEL = "anthropic/claude-sonnet-5-5"
+DEFAULT_AGENT_MODEL = "ollama/qwen2.5:3b"  # free, local; override with AGENT_MODEL
 _KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY")
 
 SYSTEM_PROMPT = """You are an equity research analyst answering questions about company earnings calls.
@@ -53,9 +53,13 @@ _GENERIC_FIRST = {"the", "bank", "eli", "home", "united", "general", "american",
 # --- LLM plumbing -------------------------------------------------------------
 
 def _llm_enabled() -> bool:
-    """LLM mode needs litellm plus a provider key (or an explicit AGENT_MODEL)."""
+    """LLM mode: a local Ollama model (default) when the server is up, else litellm plus a provider key."""
     if os.environ.get("AGENT_OFFLINE"):
         return False
+    if _agent_model().startswith("ollama/"):
+        from earnings_bench.models import ollama_client
+
+        return ollama_client.is_running()
     try:
         import litellm  # noqa: F401
     except ImportError:
@@ -63,10 +67,29 @@ def _llm_enabled() -> bool:
     return bool(os.environ.get(AGENT_MODEL_ENV)) or any(os.environ.get(k) for k in _KEY_VARS)
 
 
+def _agent_model() -> str:
+    return os.environ.get(AGENT_MODEL_ENV, DEFAULT_AGENT_MODEL)
+
+
 def _chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> tuple[Any, float]:
+    if _agent_model().startswith("ollama/"):
+        from types import SimpleNamespace
+
+        from earnings_bench.models import ollama_client
+
+        out = ollama_client.chat(_agent_model(), messages, tools=tools)
+        msg = SimpleNamespace(content=out.content, tool_calls=out.tool_calls)
+        msg.model_dump = lambda: {  # type: ignore[attr-defined]
+            "role": "assistant", "content": out.content,
+            "tool_calls": [{"id": c.id, "type": "function",
+                            "function": {"name": c.function.name, "arguments": c.function.arguments}}
+                           for c in out.tool_calls],
+        }
+        return msg, 0.0
+
     from litellm import completion, completion_cost
 
-    resp = completion(model=os.environ.get(AGENT_MODEL_ENV, DEFAULT_AGENT_MODEL), messages=messages,
+    resp = completion(model=_agent_model(), messages=messages,
                       tools=tools, temperature=0)
     try:
         cost = float(completion_cost(completion_response=resp))
@@ -198,6 +221,11 @@ def plan_node(state: AgentState) -> dict[str, Any]:
 def gather_node(state: AgentState) -> dict[str, Any]:
     """Call tools to pull facts and passages. LLM picks tools when available, else run the heuristic plan."""
     t0 = time.perf_counter()
+    if state.verification_passes == 0:
+        # Deterministic retrieval first: small local models are unreliable at choosing tools,
+        # so the LLM adds calls on top of a baseline instead of replacing it.
+        for name, args in _heuristic_plan(state.question):
+            _run_tool(state, name, args)
     if _llm_enabled():
         hint = ""
         if state.verifier_failures:
@@ -206,7 +234,9 @@ def gather_node(state: AgentState) -> dict[str, Any]:
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"Question: {state.question}\nSuggested plan: {state.plan}{hint}\n"
-                                        "Call the tools you need. Reply 'DONE' when you have enough evidence."},
+                                        f"Already retrieved {len(state.retrieved_facts)} facts and "
+                                        f"{len(state.retrieved_passages)} passages. Call more tools only if "
+                                        "something is missing; otherwise reply 'DONE'."},
         ]
         for _ in range(MAX_TOOL_ROUNDS):
             msg, cost = _chat(msgs, tools=tool_specs())
@@ -223,9 +253,6 @@ def gather_node(state: AgentState) -> dict[str, Any]:
                 result = _run_tool(state, c.function.name, args)
                 msgs.append({"role": "tool", "tool_call_id": c.id,
                              "content": json.dumps(result, default=str)[:6000]})
-    elif state.verification_passes == 0:
-        for name, args in _heuristic_plan(state.question):
-            _run_tool(state, name, args)
     state.trajectory_length += 1
     state.total_latency_ms += (time.perf_counter() - t0) * 1000
     return {
@@ -241,10 +268,12 @@ def gather_node(state: AgentState) -> dict[str, Any]:
 def reason_node(state: AgentState) -> dict[str, Any]:
     """Draft an answer using only what gather pulled. No external knowledge."""
     evidence = _evidence(state)
+    ranked_facts = sorted(state.retrieved_facts, key=lambda f: _relevance(f, state.question), reverse=True)
     if not evidence:
         state.draft_answer = "I could not find any transcript evidence or extracted facts for this question."
     elif _llm_enabled():
-        ev = "\n".join(f"[{i}] {e[:1200]}" for i, e in enumerate(evidence[:25]))
+        ordered = [_fact_text(f) for f in ranked_facts[:12]] + [p["text"] for p in state.retrieved_passages[:5]]
+        ev = "\n".join(f"[{i}] {e[:1200]}" for i, e in enumerate(ordered))
         failures = (f"\nDo NOT repeat these unsupported numbers: {', '.join(state.verifier_failures)}."
                     if state.verifier_failures else "")
         msg, cost = _chat([

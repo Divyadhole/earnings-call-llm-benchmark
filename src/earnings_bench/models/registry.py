@@ -1,4 +1,8 @@
-"""The 5 LLMs evaluated in the benchmark, pinned to specific versions.
+"""LLMs evaluated in the benchmark, pinned to specific versions.
+
+REGISTRY (the default grid) is free local models served by Ollama: no API
+key and no cost. HOSTED holds paid API models, kept for anyone who wants to
+run them (`--models gpt-4o`); they are not part of the default run.
 
 Versions are locked for reproducibility. Any change to this file is treated as a
 new benchmark release and gets its own tag.
@@ -21,8 +25,40 @@ class ModelSpec:
     context_window: int
     supports_tools: bool = True
 
+    @property
+    def is_local(self) -> bool:
+        return self.provider == "ollama"
+
 
 REGISTRY: dict[str, ModelSpec] = {
+    "qwen2.5-3b": ModelSpec(
+        id="ollama/qwen2.5:3b",
+        display_name="Qwen 2.5 3B (local)",
+        provider="ollama",
+        input_price_per_mtok=0.0,
+        output_price_per_mtok=0.0,
+        context_window=32_768,
+    ),
+    "llama3.2-3b": ModelSpec(
+        id="ollama/llama3.2:3b",
+        display_name="Llama 3.2 3B (local)",
+        provider="ollama",
+        input_price_per_mtok=0.0,
+        output_price_per_mtok=0.0,
+        context_window=131_072,
+    ),
+    "qwen2.5vl-7b": ModelSpec(
+        id="ollama/qwen2.5vl:7b",
+        display_name="Qwen 2.5-VL 7B (local)",
+        provider="ollama",
+        input_price_per_mtok=0.0,
+        output_price_per_mtok=0.0,
+        context_window=128_000,
+        supports_tools=False,
+    ),
+}
+
+HOSTED: dict[str, ModelSpec] = {
     "gpt-4o": ModelSpec(
         id="openai/gpt-4o-2024-11-20",
         display_name="GPT-4o",
@@ -72,9 +108,9 @@ def all_models() -> list[ModelSpec]:
 
 def get_model(slug: str) -> ModelSpec:
     try:
-        return REGISTRY[slug]
+        return REGISTRY.get(slug) or HOSTED[slug]
     except KeyError as e:
-        raise KeyError(f"Unknown model slug: {slug!r}. Options: {list(REGISTRY)}") from e
+        raise KeyError(f"Unknown model slug: {slug!r}. Options: {list(REGISTRY) + list(HOSTED)}") from e
 
 
 def cost_usd(spec: ModelSpec, input_tokens: int, output_tokens: int) -> float:

@@ -52,3 +52,18 @@ def test_few_shot_examples_are_valid_and_grounded() -> None:
             assert all(part in transcript for part in ex["excerpt"].split(" … "))
     # the held-out ticker must never appear in the scored ground truth
     assert not list(Path("data/ground_truth").glob("GOOGL_*.csv"))
+
+
+def test_lenient_parse_keeps_good_rows() -> None:
+    from datetime import date
+
+    raw = """```json
+{"headline_numbers": [
+   {"metric": "revenue", "value": "94", "unit": "billions", "source_quote": "Revenue was $94 billion."},
+   {"metric": "eps", "value": "not a number", "source_quote": "x"}
+ ],
+ "guidance": "none"}
+```"""
+    rec = STRATEGIES["zero_shot"]().parse(raw, "AAPL", date(2025, 7, 31), {"fiscal_year": 2025, "fiscal_quarter": 3})
+    assert [h.metric for h in rec.headline_numbers] == ["revenue"]
+    assert rec.headline_numbers[0].period.fiscal_quarter == 3
