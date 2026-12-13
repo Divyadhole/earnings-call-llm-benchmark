@@ -32,3 +32,23 @@ def test_tool_augmented_has_tool_spec() -> None:
     tools = ToolAugmentedPrompt.tools()
     assert len(tools) == 1
     assert tools[0]["function"]["name"] == "retrieve_passage"
+
+
+def test_few_shot_examples_are_valid_and_grounded() -> None:
+    import json
+    from pathlib import Path
+
+    from earnings_bench.prompts.few_shot import GOLD_EXAMPLES
+    from earnings_bench.schemas import ExtractionRecord
+
+    assert len(GOLD_EXAMPLES) == 3
+    held_out = Path("data/transcripts/GOOGL_2025_Q3.json")
+    transcript = json.loads(held_out.read_text())["raw_text"] if held_out.exists() else None
+    for ex in GOLD_EXAMPLES:
+        rec = ExtractionRecord.model_validate_json(ex["json"])
+        quotes = [f.source_quote for f in (*rec.headline_numbers, *rec.guidance, *rec.segments)]
+        assert quotes and all(q in ex["excerpt"] for q in quotes)
+        if transcript is not None:
+            assert all(part in transcript for part in ex["excerpt"].split(" … "))
+    # the held-out ticker must never appear in the scored ground truth
+    assert not list(Path("data/ground_truth").glob("GOOGL_*.csv"))

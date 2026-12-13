@@ -29,6 +29,7 @@ class BenchmarkRow:
     n_correct: int
     accuracy: float
     hallucination_rate: float
+    unmatched_rate: float
     cost_per_correct: float
     cost_usd: float
     latency_ms: float
@@ -57,7 +58,7 @@ def run_grid(
             for sname in strategy_names:
                 strategy = STRATEGIES[sname]()
                 res: ExtractionResult = run_extraction(model, strategy, text, ticker, fy, fq, call_date)
-                score: ScoringResult = score_extraction(res.record, gt, res.cost_usd)
+                score: ScoringResult = score_extraction(res.record, gt, res.cost_usd, transcript_text=text)
                 rows.append(
                     BenchmarkRow(
                         model=model.display_name,
@@ -70,6 +71,7 @@ def run_grid(
                         n_correct=score.n_correct,
                         accuracy=score.accuracy,
                         hallucination_rate=score.hallucination_rate,
+                        unmatched_rate=score.unmatched_rate,
                         cost_per_correct=score.cost_per_correct,
                         cost_usd=res.cost_usd,
                         latency_ms=res.latency_ms,

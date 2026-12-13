@@ -74,15 +74,20 @@ def validate(path: Path, ticker: str, year: int, quarter: int, call_date) -> Non
 @click.option("--ticker", required=True)
 @click.option("--year", type=int, required=True)
 @click.option("--quarter", type=int, required=True)
+@click.option("--source", type=click.Choice(["alphavantage", "fmp"]), default="alphavantage",
+              help="alphavantage: free key (~25/day). fmp: transcripts need a paid plan.")
 @click.option("--to-snowflake/--no-snowflake", default=False, help="Upsert into RAW.TRANSCRIPTS")
-def fetch(ticker: str, year: int, quarter: int, to_snowflake: bool) -> None:
-    """Fetch one transcript from Financial Modeling Prep."""
-    from earnings_bench.ingest.fmp import FMPClient
+def fetch(ticker: str, year: int, quarter: int, source: str, to_snowflake: bool) -> None:
+    """Fetch one transcript (fiscal year + quarter) and cache it in data/transcripts/."""
+    if source == "fmp":
+        from earnings_bench.ingest.fmp import FMPClient as Client
+    else:
+        from earnings_bench.ingest.alpha_vantage import AlphaVantageClient as Client
 
-    with FMPClient() as fmp:
-        t = fmp.fetch_transcript(ticker.upper(), year, quarter)
+    with Client() as client:
+        t = client.fetch_transcript(ticker.upper(), year, quarter)
     if t is None:
-        click.echo(f"FMP returned no transcript for {ticker} {year} Q{quarter}", err=True)
+        click.echo(f"{source} returned no transcript for {ticker} {year} Q{quarter}", err=True)
         raise SystemExit(1)
     click.echo(f"got {t.ticker} Q{t.fiscal_quarter} FY{t.fiscal_year} on {t.call_date} ({len(t.raw_text):,} chars)")
 

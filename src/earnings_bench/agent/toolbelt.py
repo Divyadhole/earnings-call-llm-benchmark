@@ -54,6 +54,8 @@ def _compute_yoy_change(ticker: str, metric: str, periods: int = 4) -> dict[str,
     """YoY % change for each of the most recent `periods` quarters that have a prior-year value."""
     rows = [r for r in _store().find_facts(ticker=ticker, metric=metric)
             if r["record_type"] in ("headline", "segment") and _to_float(r.get("value")) is not None]
+    if any(r["record_type"] == "headline" for r in rows):  # don't mix segment values into a company series
+        rows = [r for r in rows if r["record_type"] == "headline"]
     by_period = {(r["fiscal_year"], r["fiscal_quarter"]): r for r in rows}
     series = []
     for (fy, fq) in sorted(by_period, reverse=True):

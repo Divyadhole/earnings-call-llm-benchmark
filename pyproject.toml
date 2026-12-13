@@ -56,6 +56,10 @@ select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM"]
 # F841: MLflow `with start_run(...) as run` keeps the handle for debugging
 ignore = ["N803", "N806", "F841"]
 
+[tool.ruff.lint.per-file-ignores]
+# verbatim transcript quotes inside few-shot JSON examples
+"src/earnings_bench/prompts/few_shot.py" = ["E501"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"

@@ -56,8 +56,9 @@ class FMPClient:
         fiscal_quarter: int,
     ) -> FetchedTranscript | None:
         """Fetch one earnings-call transcript. Returns None if FMP has no record."""
-        url = f"{self.config.base_url}/earning_call_transcript/{ticker.upper()}"
+        url = f"{self.config.base_url}/earning-call-transcript"
         params = {
+            "symbol": ticker.upper(),
             "year": fiscal_year,
             "quarter": fiscal_quarter,
             "apikey": self.config.api_key,

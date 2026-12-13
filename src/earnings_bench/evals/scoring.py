@@ -1,14 +1,27 @@
 """Score an ExtractionResult against Tier-A ground truth.
 
+Matching is by *content*, not wording: a predicted row matches a ground-truth
+row of the same type when its numbers agree (after unit scaling) and its
+metric / segment names share a meaningful token. Each ground-truth row can be
+matched once (greedy one-to-one).
+
+Only record types present in the ground truth are scored, so a ground-truth
+file without commentary rows doesn't penalise models for extracting commentary.
+
 Metrics:
-  - exact_match_accuracy: fraction of ground-truth rows the model recovered
-  - hallucination_rate:   fraction of model rows that have no ground-truth match
-  - cost_per_correct:     USD per correctly extracted row
-  - All metrics come with 95% bootstrap CIs (1000 resamples)
+  - accuracy (recall):   fraction of ground-truth rows the model recovered
+  - hallucination_rate:  fraction of scored predicted rows containing a number
+                         that appears nowhere in the transcript (fabricated).
+                         Without transcript text, falls back to unmatched_rate.
+  - unmatched_rate:      fraction of scored predicted rows with no ground-truth
+                         match (includes true-but-unlabelled facts)
+  - cost_per_correct:    USD per correctly extracted row
+  - 95% bootstrap CIs (1000 resamples) for accuracy and hallucination rate
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -22,45 +35,102 @@ from earnings_bench.schemas import (
     SegmentResult,
 )
 
-Row = tuple[str, str, str]  # (record_type, key, source_quote)
+Fact = HeadlineNumber | GuidanceRange | SegmentResult | ManagementCommentary
+
+_UNIT_SCALE = {"absolute": 1, "thousands": 10**3, "millions": 10**6, "billions": 10**9}
+_SYNONYMS = {
+    "sales": "revenue", "revenues": "revenue", "net_revenue": "revenue", "earnings_per_share": "eps",
+    "comparable": "comp", "comps": "comp", "margin_pct": "margin", "percentage": "pct", "percent": "pct",
+    "capital_expenditures": "capex", "nii": "net_interest_income",
+}
+_STOP_TOKENS = {"total", "the", "of", "and", "q", "quarter", "full", "year", "fy", "pct", "growth", "usd", "cc",
+                "adjusted", "diluted", "gaap", "non", "reported", "company", "segment"}
 
 
-def _row_key(obj: HeadlineNumber | GuidanceRange | SegmentResult | ManagementCommentary) -> Row:
-    """A comparable key for each ground-truth row — tolerates light phrasing diffs."""
-    if isinstance(obj, HeadlineNumber):
-        return ("headline", f"{obj.metric}|{_fmt_decimal(obj.value)}|{obj.unit}", obj.source_quote)
-    if isinstance(obj, GuidanceRange):
-        return (
-            "guidance",
-            f"{obj.metric}|{_fmt_decimal(obj.low)}-{_fmt_decimal(obj.high)}|{_fmt_decimal(obj.point)}",
-            obj.source_quote,
-        )
-    if isinstance(obj, SegmentResult):
-        return (
-            "segment",
-            f"{obj.segment_name}|{obj.metric}|{_fmt_decimal(obj.value)}|{_fmt_decimal(obj.yoy_change_pct)}",
-            obj.source_quote,
-        )
-    if isinstance(obj, ManagementCommentary):
-        return ("commentary", f"{obj.topic}|{obj.sentiment}", obj.source_quote)
-    raise TypeError(f"Unknown row kind: {type(obj)}")
+def _kind(f: Fact) -> str:
+    return {HeadlineNumber: "headline", GuidanceRange: "guidance",
+            SegmentResult: "segment", ManagementCommentary: "commentary"}[type(f)]
 
 
-def _fmt_decimal(v: Decimal | None) -> str:
-    return "" if v is None else f"{v.normalize():f}"
+def _tokens(*names: str | None) -> set[str]:
+    text = "_".join(n for n in names if n).lower().replace("&", "_").replace("-", "_").replace(" ", "_")
+    for k, v in _SYNONYMS.items():
+        text = text.replace(k, v)
+    return {t for t in re.split(r"[^a-z0-9]+", text) if t and t not in _STOP_TOKENS}
 
 
-def _flatten(record: ExtractionRecord) -> set[Row]:
-    rows: set[Row] = set()
-    for h in record.headline_numbers:
-        rows.add(_row_key(h))
-    for g in record.guidance:
-        rows.add(_row_key(g))
-    for s in record.segments:
-        rows.add(_row_key(s))
-    for c in record.commentary:
-        rows.add(_row_key(c))
-    return rows
+def _scaled(v: Decimal | None, unit: str | None) -> Decimal | None:
+    if v is None:
+        return None
+    return v * _UNIT_SCALE.get(str(getattr(unit, "value", unit) or "absolute"), 1)
+
+
+def _close(a: Decimal | None, b: Decimal | None, rel: float = 0.005) -> bool:
+    if a is None or b is None:
+        return False
+    if a == b:
+        return True
+    return abs(a - b) <= abs(b) * Decimal(str(rel))
+
+
+def _same_unit_or_close(gv: Decimal | None, pv: Decimal | None, gu, pu) -> bool:
+    """Equal after unit scaling, or equal as bare numbers (models often drop the unit)."""
+    return _close(_scaled(pv, pu), _scaled(gv, gu)) or _close(pv, gv)
+
+
+def _matches(gt: Fact, pred: Fact) -> bool:
+    if _kind(gt) != _kind(pred):
+        return False
+    if isinstance(gt, HeadlineNumber):
+        assert isinstance(pred, HeadlineNumber)
+        return (_same_unit_or_close(gt.value, pred.value, gt.unit, pred.unit)
+                and bool(_tokens(gt.metric) & _tokens(pred.metric) or not _tokens(gt.metric)))
+    if isinstance(gt, GuidanceRange):
+        assert isinstance(pred, GuidanceRange)
+        want = [v for v in (gt.low, gt.high, gt.point) if v is not None]
+        have = [v for v in (pred.low, pred.high, pred.point) if v is not None]
+        nums_ok = bool(want) and all(any(_same_unit_or_close(w, h, gt.unit, pred.unit) for h in have) for w in want)
+        return nums_ok and bool(_tokens(gt.metric) & _tokens(pred.metric) or not _tokens(gt.metric))
+    if isinstance(gt, SegmentResult):
+        assert isinstance(pred, SegmentResult)
+        if not _tokens(gt.segment_name) & _tokens(pred.segment_name):
+            return False
+        value_ok = gt.value is None or _close(pred.value, gt.value)
+        yoy_ok = gt.yoy_change_pct is None or _close(pred.yoy_change_pct, gt.yoy_change_pct)
+        # need at least one number to agree, and none to contradict
+        agrees = (gt.value is not None and _close(pred.value, gt.value)) or (
+            gt.yoy_change_pct is not None and _close(pred.yoy_change_pct, gt.yoy_change_pct))
+        return agrees and value_ok and yoy_ok
+    assert isinstance(gt, ManagementCommentary) and isinstance(pred, ManagementCommentary)
+    return bool(_tokens(gt.topic) & _tokens(pred.topic)) and gt.sentiment == pred.sentiment
+
+
+def _facts(record: ExtractionRecord) -> list[Fact]:
+    return [*record.headline_numbers, *record.guidance, *record.segments, *record.commentary]
+
+
+def _numbers(f: Fact) -> list[Decimal]:
+    if isinstance(f, HeadlineNumber):
+        return [f.value]
+    if isinstance(f, GuidanceRange):
+        return [v for v in (f.low, f.high, f.point) if v is not None]
+    if isinstance(f, SegmentResult):
+        return [v for v in (f.value, f.yoy_change_pct) if v is not None]
+    return []
+
+
+def _in_text(v: Decimal, text: str) -> bool:
+    """Does the number appear in the transcript (with or without thousands separators)?"""
+    s = f"{abs(v).normalize():f}"
+    variants = {s, f"{abs(v):,.0f}"} if v == v.to_integral_value() else {s}
+    if "." in s:  # 94.0 said as "94"
+        variants.add(s.rstrip("0").rstrip("."))
+    flat = text.replace(",", "")
+    return any(re.search(rf"(?<![\d.]){re.escape(x.replace(',', ''))}(?![\d])", flat) for x in variants)
+
+
+def is_fabricated(f: Fact, transcript_text: str) -> bool:
+    return any(not _in_text(v, transcript_text) for v in _numbers(f))
 
 
 @dataclass
@@ -73,6 +143,7 @@ class ScoringResult:
     cost_per_correct: float
     accuracy_ci: tuple[float, float]
     hallucination_ci: tuple[float, float]
+    unmatched_rate: float = 0.0
 
 
 def score_extraction(
@@ -81,31 +152,37 @@ def score_extraction(
     total_cost_usd: float,
     bootstrap_n: int = 1000,
     seed: int = 42,
+    transcript_text: str | None = None,
 ) -> ScoringResult:
     """Score one prediction against one ground-truth extraction."""
-    gt = _flatten(ground_truth)
-    pred = _flatten(prediction) if prediction is not None else set()
+    gt = _facts(ground_truth)
+    kinds = {_kind(f) for f in gt}
+    pred = [f for f in _facts(prediction) if _kind(f) in kinds] if prediction is not None else []
 
-    correct = gt & pred
-    n_gt = len(gt)
-    n_pred = len(pred)
-    n_correct = len(correct)
-    accuracy = n_correct / n_gt if n_gt else 0.0
-    halluc = (n_pred - n_correct) / n_pred if n_pred else 0.0
-    cpc = total_cost_usd / n_correct if n_correct else float("inf")
+    unused = list(range(len(gt)))
+    recovered = [False] * len(gt)
+    pred_matched = [False] * len(pred)
+    for pi, p in enumerate(pred):
+        for gi in unused:
+            if _matches(gt[gi], p):
+                recovered[gi] = pred_matched[pi] = True
+                unused.remove(gi)
+                break
 
-    acc_ci = _bootstrap_rate([(r in pred) for r in gt], bootstrap_n, seed)
-    halluc_ci = _bootstrap_rate([(r not in gt) for r in pred], bootstrap_n, seed) if pred else (0.0, 0.0)
+    n_gt, n_pred, n_correct = len(gt), len(pred), sum(recovered)
+    unmatched = [not m for m in pred_matched]
+    fabricated = [is_fabricated(p, transcript_text) for p in pred] if transcript_text is not None else unmatched
 
     return ScoringResult(
         n_ground_truth=n_gt,
         n_predicted=n_pred,
         n_correct=n_correct,
-        accuracy=accuracy,
-        hallucination_rate=halluc,
-        cost_per_correct=cpc,
-        accuracy_ci=acc_ci,
-        hallucination_ci=halluc_ci,
+        accuracy=n_correct / n_gt if n_gt else 0.0,
+        hallucination_rate=sum(fabricated) / n_pred if n_pred else 0.0,
+        cost_per_correct=total_cost_usd / n_correct if n_correct else float("inf"),
+        accuracy_ci=_bootstrap_rate(recovered, bootstrap_n, seed),
+        hallucination_ci=_bootstrap_rate(fabricated, bootstrap_n, seed) if pred else (0.0, 0.0),
+        unmatched_rate=sum(unmatched) / n_pred if n_pred else 0.0,
     )
 
 

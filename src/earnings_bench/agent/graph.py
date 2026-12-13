@@ -120,7 +120,7 @@ def _absorb(state: AgentState, result: Any) -> None:
             continue
         if "text" in it:
             state.retrieved_passages.append(it)
-        elif it.get("value") not in (None, ""):
+        elif any(it.get(k) not in (None, "") for k in ("value", "value_low", "value_high")):
             state.retrieved_facts.append(it)
 
 
@@ -128,10 +128,27 @@ def _fact_text(f: dict[str, Any]) -> str:
     period = f"Q{f.get('fiscal_quarter', '?')} FY{f.get('fiscal_year', '?')}"
     seg = f"{f['segment_name']} " if f.get("segment_name") else ""
     yoy = f", {f['yoy_change_pct']}% YoY" if f.get("yoy_change_pct") not in (None, "") else ""
-    low_high = (f" (range {f['value_low']}–{f['value_high']})"
+    unit = {"billions": " billion", "millions": " million", "thousands": " thousand"}.get(f.get("unit") or "", "")
+    low_high = (f"{f['value_low']}–{f['value_high']}{unit}"
                 if f.get("value_low") not in (None, "") and f.get("value_high") not in (None, "") else "")
-    return (f"{f.get('ticker', '')} {period} {seg}{f.get('metric', '')}: {f.get('value')} "
-            f"{f.get('unit') or ''}{low_high}{yoy}. Quote: {f.get('source_quote', '')}").strip()
+    kind = "guidance " if f.get("record_type") == "guidance" else ""
+    has_value = f.get("value") not in (None, "")
+    shown = f"{f['value']}{unit}" if has_value else low_high
+    if has_value and low_high:
+        shown += f" (range {low_high})"
+    return (f"{f.get('ticker', '')} {period} {kind}{seg}{f.get('metric', '')}: {shown}"
+            f"{yoy}. Quote: {f.get('source_quote', '')}").strip()
+
+
+def _relevance(f: dict[str, Any], question: str) -> float:
+    """Rank facts for the offline answer: term overlap, with guidance boosted for forward-looking questions."""
+    q = set(re.findall(r"[a-z]+", question.lower()))
+    text = " ".join(str(f.get(k) or "") for k in ("metric", "segment_name", "source_quote")).lower()
+    score = sum(1 for w in q if len(w) > 3 and w in text)
+    forward = bool(q & {"guidance", "guide", "outlook", "expect", "next", "forecast"})
+    if f.get("record_type") == "guidance":
+        score += 3 if forward else -1
+    return score
 
 
 def _evidence(state: AgentState) -> list[str]:
@@ -238,7 +255,16 @@ def reason_node(state: AgentState) -> dict[str, Any]:
         state.total_cost_usd += cost
         state.draft_answer = (msg.content or "").strip()
     else:
-        lines = [_fact_text(f).split(" Quote:")[0] for f in state.retrieved_facts[:6]]
+        seen: set[str] = set()
+        ranked = sorted(state.retrieved_facts, key=lambda f: _relevance(f, state.question), reverse=True)
+        lines = []
+        for f in ranked:
+            line = _fact_text(f).split(" Quote:")[0]
+            if line not in seen:
+                seen.add(line)
+                lines.append(line)
+            if len(lines) >= 4:
+                break
         if not lines and state.retrieved_passages:
             p = state.retrieved_passages[0]
             lines = [f"{p['ticker']} Q{p['fiscal_quarter']} FY{p['fiscal_year']} call: \"{p['text'][:400]}\""]

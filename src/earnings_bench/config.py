@@ -46,7 +46,7 @@ class SnowflakeConfig:
 @dataclass(frozen=True)
 class FMPConfig:
     api_key: str
-    base_url: str = "https://financialmodelingprep.com/api/v3"
+    base_url: str = "https://financialmodelingprep.com/stable"
 
     @classmethod
     def from_env(cls) -> FMPConfig:
