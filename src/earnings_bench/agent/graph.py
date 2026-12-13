@@ -16,6 +16,10 @@ Edges:
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import time
 from typing import Any
 
 try:
@@ -23,55 +27,261 @@ try:
 except ImportError:
     StateGraph = END = None  # type: ignore[assignment]
 
-from earnings_bench.agent.state import AgentState
-from earnings_bench.agent.toolbelt import get_tool, tool_specs  # noqa: F401
+from earnings_bench.agent.datastore import parse_period
+from earnings_bench.agent.state import AgentState, Citation, ToolCall
+from earnings_bench.agent.toolbelt import get_tool, tool_specs
+from earnings_bench.agent.verifier import verify_text
+from earnings_bench.ingest.universe import get_universe
 
 MAX_VERIFY_RETRIES = 2
 MAX_TRAJECTORY_LENGTH = 8  # guardrail from the project spec
+MAX_TOOL_ROUNDS = 4
+
+AGENT_MODEL_ENV = "AGENT_MODEL"
+DEFAULT_AGENT_MODEL = "anthropic/claude-sonnet-5-5"
+_KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY")
+
+SYSTEM_PROMPT = """You are an equity research analyst answering questions about company earnings calls.
+Use ONLY facts returned by the tools. Never use outside knowledge for numbers.
+Every number in your answer must appear in a tool result. If the tools return nothing relevant,
+say you could not find it. Name the ticker and fiscal period for each figure."""
+
+_NAME_SUFFIX = re.compile(r"\b(inc|corp|corporation|co|company|plc|ltd|group|holdings|platforms|\.com)\b\.?", re.I)
+_GENERIC_FIRST = {"the", "bank", "eli", "home", "united", "general", "american", "procter", "johnson"}
+
+
+# --- LLM plumbing -------------------------------------------------------------
+
+def _llm_enabled() -> bool:
+    """LLM mode needs litellm plus a provider key (or an explicit AGENT_MODEL)."""
+    if os.environ.get("AGENT_OFFLINE"):
+        return False
+    try:
+        import litellm  # noqa: F401
+    except ImportError:
+        return False
+    return bool(os.environ.get(AGENT_MODEL_ENV)) or any(os.environ.get(k) for k in _KEY_VARS)
+
+
+def _chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> tuple[Any, float]:
+    from litellm import completion, completion_cost
+
+    resp = completion(model=os.environ.get(AGENT_MODEL_ENV, DEFAULT_AGENT_MODEL), messages=messages,
+                      tools=tools, temperature=0)
+    try:
+        cost = float(completion_cost(completion_response=resp))
+    except Exception:  # pricing table may not know the model
+        cost = 0.0
+    return resp.choices[0].message, cost
+
+
+# --- Helpers -----------------------------------------------------------------
+
+def detect_tickers(question: str) -> list[str]:
+    """Find universe tickers mentioned by symbol or company name, in order of appearance."""
+    hits: list[tuple[int, str]] = []
+    for c in get_universe():
+        m = re.search(rf"\b{re.escape(c.ticker)}\b", question)
+        pos = m.start() if m else -1
+        base = _NAME_SUFFIX.sub("", c.name).replace(",", "").strip()
+        aliases = {base.lower()}
+        first = base.split()[0].lower()
+        if len(first) > 3 and first not in _GENERIC_FIRST:
+            aliases.add(first)
+        ql = question.lower()
+        for al in aliases:
+            i = re.search(rf"\b{re.escape(al)}('s)?\b", ql)
+            if i and (pos < 0 or i.start() < pos):
+                pos = i.start()
+        if pos >= 0:
+            hits.append((pos, c.ticker))
+    return [t for _, t in sorted(hits)]
+
+
+def _run_tool(state: AgentState, name: str, args: dict[str, Any]) -> Any:
+    try:
+        result = get_tool(name).func(**args)
+    except Exception as e:  # bad args from the model shouldn't kill the run
+        result = {"error": f"{type(e).__name__}: {e}"}
+    state.tool_calls.append(ToolCall(tool=name, arguments=args, result=result))
+    _absorb(state, result)
+    return result
+
+
+def _absorb(state: AgentState, result: Any) -> None:
+    """Sort tool output into facts (structured rows) vs passages (transcript text)."""
+    items = result.get("series", []) if isinstance(result, dict) else result
+    if isinstance(result, dict) and "series" in result:
+        items = [{**row, "ticker": result["ticker"], "metric": result["metric"]} for row in items]
+    if not isinstance(items, list):
+        return
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if "text" in it:
+            state.retrieved_passages.append(it)
+        elif it.get("value") not in (None, ""):
+            state.retrieved_facts.append(it)
+
+
+def _fact_text(f: dict[str, Any]) -> str:
+    period = f"Q{f.get('fiscal_quarter', '?')} FY{f.get('fiscal_year', '?')}"
+    seg = f"{f['segment_name']} " if f.get("segment_name") else ""
+    yoy = f", {f['yoy_change_pct']}% YoY" if f.get("yoy_change_pct") not in (None, "") else ""
+    low_high = (f" (range {f['value_low']}–{f['value_high']})"
+                if f.get("value_low") not in (None, "") and f.get("value_high") not in (None, "") else "")
+    return (f"{f.get('ticker', '')} {period} {seg}{f.get('metric', '')}: {f.get('value')} "
+            f"{f.get('unit') or ''}{low_high}{yoy}. Quote: {f.get('source_quote', '')}").strip()
+
+
+def _evidence(state: AgentState) -> list[str]:
+    return [_fact_text(f) for f in state.retrieved_facts] + [p["text"] for p in state.retrieved_passages]
+
+
+def _heuristic_plan(question: str) -> list[tuple[str, dict[str, Any]]]:
+    q = question.lower()
+    tickers = detect_tickers(question) or [None]
+    period = parse_period(question)
+    pstr = f"Q{period[1]} FY{period[0]}" if period else None
+    steps: list[tuple[str, dict[str, Any]]] = []
+    if len([t for t in tickers if t]) > 1 and any(w in q for w in ("compare", "versus", " vs", "across")):
+        steps.append(("compare_peers", {"tickers": tickers, "metric": _guess_metric(q), "period": pstr or ""}))
+    for t in tickers:
+        if t is None:
+            steps.append(("search_transcripts", {"query": question, "k": 5}))
+            continue
+        if any(w in q for w in ("trend", "over the last", "year-over-year", "yoy", "grow")):
+            steps.append(("compute_yoy_change", {"ticker": t, "metric": _guess_metric(q)}))
+        steps.append(("get_extracted_facts", {"ticker": t, **({"period": pstr} if pstr else {})}))
+        if any(w in q for w in ("say", "said", "comment", "highlight", "outlook", "tone", "management", "why")):
+            steps.append(("retrieve_management_quote", {"ticker": t, "topic": question}))
+        else:
+            steps.append(("search_transcripts", {"query": question, "ticker": t, "period": pstr, "k": 3}))
+    return steps
+
+
+def _guess_metric(q: str) -> str:
+    for m in ("data center", "net interest income", "same-store", "comparable", "cloud", "services",
+              "gross margin", "operating margin", "eps", "capex", "free cash flow", "revenue"):
+        if m in q:
+            return m.replace("-", "_").replace(" ", "_")
+    return "revenue"
 
 
 # --- Node implementations ---------------------------------------------------
 
 def plan_node(state: AgentState) -> dict[str, Any]:
-    """Decompose the question into ordered retrieval steps.
-
-    Runtime wiring calls an LLM with a planning prompt. The returned plan is a
-    list of short directives the gather node can dispatch to tools.
-    """
-    state.plan = [f"Understand question: {state.question[:80]}"]
+    """Decompose the question into ordered retrieval steps."""
+    steps = _heuristic_plan(state.question)
+    state.plan = [f"{name}({json.dumps(args, default=str)})" for name, args in steps]
     state.trajectory_length += 1
     return {"plan": state.plan, "trajectory_length": state.trajectory_length}
 
 
 def gather_node(state: AgentState) -> dict[str, Any]:
-    """Call tools to pull facts and passages per the plan.
-
-    Runtime wiring lets the model choose tools from the toolbelt; this stub
-    simulates one call to search_transcripts.
-    """
+    """Call tools to pull facts and passages. LLM picks tools when available, else run the heuristic plan."""
+    t0 = time.perf_counter()
+    if _llm_enabled():
+        hint = ""
+        if state.verifier_failures:
+            hint = ("\nYour previous draft had numbers with no supporting evidence: "
+                    f"{', '.join(state.verifier_failures)}. Fetch evidence for them or drop them.")
+        msgs: list[dict[str, Any]] = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Question: {state.question}\nSuggested plan: {state.plan}{hint}\n"
+                                        "Call the tools you need. Reply 'DONE' when you have enough evidence."},
+        ]
+        for _ in range(MAX_TOOL_ROUNDS):
+            msg, cost = _chat(msgs, tools=tool_specs())
+            state.total_cost_usd += cost
+            calls = getattr(msg, "tool_calls", None) or []
+            if not calls:
+                break
+            msgs.append(msg.model_dump() if hasattr(msg, "model_dump") else dict(msg))
+            for c in calls:
+                try:
+                    args = json.loads(c.function.arguments or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                result = _run_tool(state, c.function.name, args)
+                msgs.append({"role": "tool", "tool_call_id": c.id,
+                             "content": json.dumps(result, default=str)[:6000]})
+    elif state.verification_passes == 0:
+        for name, args in _heuristic_plan(state.question):
+            _run_tool(state, name, args)
     state.trajectory_length += 1
-    return {"trajectory_length": state.trajectory_length}
+    state.total_latency_ms += (time.perf_counter() - t0) * 1000
+    return {
+        "tool_calls": state.tool_calls,
+        "retrieved_facts": state.retrieved_facts,
+        "retrieved_passages": state.retrieved_passages,
+        "trajectory_length": state.trajectory_length,
+        "total_cost_usd": state.total_cost_usd,
+        "total_latency_ms": state.total_latency_ms,
+    }
 
 
 def reason_node(state: AgentState) -> dict[str, Any]:
     """Draft an answer using only what gather pulled. No external knowledge."""
-    state.draft_answer = "(draft) " + state.question
+    evidence = _evidence(state)
+    if not evidence:
+        state.draft_answer = "I could not find any transcript evidence or extracted facts for this question."
+    elif _llm_enabled():
+        ev = "\n".join(f"[{i}] {e[:1200]}" for i, e in enumerate(evidence[:25]))
+        failures = (f"\nDo NOT repeat these unsupported numbers: {', '.join(state.verifier_failures)}."
+                    if state.verifier_failures else "")
+        msg, cost = _chat([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Question: {state.question}\n\nEvidence:\n{ev}\n\n"
+                                        f"Answer in 2-5 sentences using only the evidence.{failures}"},
+        ])
+        state.total_cost_usd += cost
+        state.draft_answer = (msg.content or "").strip()
+    else:
+        lines = [_fact_text(f).split(" Quote:")[0] for f in state.retrieved_facts[:6]]
+        if not lines and state.retrieved_passages:
+            p = state.retrieved_passages[0]
+            lines = [f"{p['ticker']} Q{p['fiscal_quarter']} FY{p['fiscal_year']} call: \"{p['text'][:400]}\""]
+        state.draft_answer = " ".join(lines)
     state.trajectory_length += 1
-    return {"draft_answer": state.draft_answer, "trajectory_length": state.trajectory_length}
+    return {"draft_answer": state.draft_answer, "trajectory_length": state.trajectory_length,
+            "total_cost_usd": state.total_cost_usd}
 
 
 def cite_node(state: AgentState) -> dict[str, Any]:
-    """Attach a Citation to every numeric claim in the draft."""
+    """Attach a Citation to every sentence of the draft that carries a number found in the evidence."""
+    sources = [(f, _fact_text(f), f.get("source_quote") or _fact_text(f)) for f in state.retrieved_facts]
+    sources += [(p, p["text"], p["text"][:500]) for p in state.retrieved_passages]
+    citations: list[Citation] = []
+    for sent in re.split(r"(?<=[.!?])\s+", state.draft_answer):
+        nums = re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", sent)
+        nums = [n for n in nums if "." in n or (len(n) > 1 and not (len(n) == 4 and n.startswith("20")))]
+        if not nums:
+            continue
+        for src, haystack, quote in sources:
+            flat = haystack.replace(",", "")
+            if any(n.replace(",", "") in flat for n in nums):
+                citations.append(Citation(claim=sent.strip(), source_quote=quote, ticker=src.get("ticker", ""),
+                                          fiscal_year=int(src.get("fiscal_year") or 0),
+                                          fiscal_quarter=int(src.get("fiscal_quarter") or 0)))
+                break
+    state.citations = citations
     state.trajectory_length += 1
     return {"citations": state.citations, "trajectory_length": state.trajectory_length}
 
 
 def verify_node(state: AgentState) -> dict[str, Any]:
-    """LLM-as-judge: every numeric claim must trace back to a fact row.
-    Sets `verifier_failures` to a list of claims that couldn't be verified."""
+    """Every numeric claim must trace back to fetched evidence.
+    Sets `verifier_failures` to the claims that couldn't be verified."""
+    evidence = _evidence(state)
+    result = get_tool("verify_claim").func(claim=state.draft_answer, evidence=evidence)
+    state.tool_calls.append(ToolCall(tool="verify_claim", arguments={"claim": state.draft_answer[:200]},
+                                     result=result))
+    state.verifier_failures = verify_text(state.draft_answer, evidence)
     state.verification_passes += 1
     state.trajectory_length += 1
     return {
+        "tool_calls": state.tool_calls,
         "verification_passes": state.verification_passes,
         "verifier_failures": state.verifier_failures,
         "trajectory_length": state.trajectory_length,
@@ -79,8 +289,11 @@ def verify_node(state: AgentState) -> dict[str, Any]:
 
 
 def respond_node(state: AgentState) -> dict[str, Any]:
-    """Emit the final answer and terminate."""
-    state.final_answer = state.draft_answer
+    """Emit the final answer and terminate. Flags anything the verifier could not support."""
+    answer = state.draft_answer
+    if state.verifier_failures:
+        answer += f"\n\n(Unverified figures: {', '.join(state.verifier_failures)})"
+    state.final_answer = answer
     return {"final_answer": state.final_answer}
 
 

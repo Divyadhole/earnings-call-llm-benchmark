@@ -53,3 +53,20 @@ def claim_is_supported(claim: ExtractedClaim, evidence_texts: list[str]) -> bool
         if needle in haystack:
             return True
     return False
+
+
+def verify_text(text: str, evidence_texts: list[str]) -> list[str]:
+    """Return the numbers in `text` that no evidence passage supports.
+
+    Skips bare fiscal-period tokens (years, quarter numbers) so "Q3 FY2025"
+    does not count as a claim.
+    """
+    unsupported: list[str] = []
+    for c in extract_numeric_claims(text):
+        bare = c.value_text.replace("$", "").replace(",", "").strip()
+        is_year = bare.isdigit() and 1990 <= int(bare) <= 2100
+        if not c.unit and "$" not in c.value_text and (len(bare) <= 1 or is_year):
+            continue
+        if not claim_is_supported(c, evidence_texts):
+            unsupported.append(c.raw)
+    return unsupported
