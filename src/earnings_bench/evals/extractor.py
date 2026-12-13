@@ -58,8 +58,11 @@ def run_extraction(
         if model.is_local:
             from earnings_bench.models import ollama_client
 
-            out = ollama_client.chat(model.id, messages, json_mode=True)
-            raw, in_tok, out_tok = out.content, out.input_tokens, out.output_tokens
+            if strategy.name == "tool_augmented":
+                raw, in_tok, out_tok = _run_tool_loop(model, strategy, messages, transcript_text)
+            else:
+                out = ollama_client.chat(model.id, messages, json_mode=True)
+                raw, in_tok, out_tok = out.content, out.input_tokens, out.output_tokens
         else:
             resp = completion(
                 model=model.id,
@@ -92,3 +95,47 @@ def run_extraction(
         latency_ms=latency_ms,
         error=error,
     )
+
+
+MAX_TOOL_ROUNDS = 6
+
+
+def _run_tool_loop(
+    model: ModelSpec, strategy: PromptStrategy, messages: list[dict], transcript_text: str
+) -> tuple[str, int, int]:
+    """Let a local model call retrieve_passage, then ask for the final JSON.
+
+    The model never sees the whole transcript: only what it retrieves.
+    """
+    import json
+
+    from earnings_bench.models import ollama_client
+    from earnings_bench.prompts.tool_augmented import retrieve_passage
+
+    msgs: list[dict] = list(messages)
+    in_tok = out_tok = 0
+    for _ in range(MAX_TOOL_ROUNDS if model.supports_tools else 0):
+        out = ollama_client.chat(model.id, msgs, tools=strategy.tools())  # type: ignore[attr-defined]
+        in_tok += out.input_tokens
+        out_tok += out.output_tokens
+        if not out.tool_calls:
+            break
+        msgs.append({"role": "assistant", "content": out.content, "tool_calls": [
+            {"function": {"name": c.function.name, "arguments": c.function.arguments}}
+            for c in out.tool_calls]})
+        for c in out.tool_calls:
+            args = json.loads(c.function.arguments or "{}")
+            hits = retrieve_passage(transcript_text, str(args.get("query", "")),
+                                    args.get("max_results", 3))
+            msgs.append({"role": "tool", "content": "\n\n".join(hits) or "No matching passage."})
+    if not model.supports_tools:
+        # No tool calling: retrieve once per section of the schema instead.
+        hits = []
+        for q in ("revenue net income earnings per share", "segment revenue growth",
+                  "guidance outlook expect next quarter"):
+            hits += [h for h in retrieve_passage(transcript_text, q, 3) if h not in hits]
+        msgs.append({"role": "user", "content": "Retrieved passages:\n\n" + "\n\n".join(hits)})
+    msgs.append({"role": "user", "content": "Now return the final JSON object only, using only "
+                                            "figures from the retrieved passages."})
+    out = ollama_client.chat(model.id, msgs, json_mode=True)
+    return out.content, in_tok + out.input_tokens, out_tok + out.output_tokens

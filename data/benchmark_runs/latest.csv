@@ -1,0 +1,91 @@
+model,prompt_strategy,ticker,fiscal_year,fiscal_quarter,n_ground_truth,n_predicted,n_correct,accuracy,hallucination_rate,unmatched_rate,cost_per_correct,cost_usd,latency_ms,input_tokens,output_tokens,error
+Qwen 2.5 3B (local),zero_shot,AAPL,2025,3,11,7,5,0.45454545454545453,0.2857142857142857,0.2857142857142857,0.0,0.0,68779.41858395934,9340,745,
+Qwen 2.5 3B (local),few_shot,AAPL,2025,3,11,19,7,0.6363636363636364,0.10526315789473684,0.631578947368421,0.0,0.0,271639.8819589522,10362,2230,
+Llama 3.2 3B (local),zero_shot,AAPL,2025,3,11,3,2,0.18181818181818182,0.0,0.3333333333333333,0.0,0.0,207056.87391699757,9196,1236,
+Llama 3.2 3B (local),few_shot,AAPL,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,81113.78808307927,10145,69,
+Qwen 2.5-VL 7B (local),zero_shot,AAPL,2025,3,11,16,8,0.7272727272727273,0.0,0.5,0.0,0.0,567483.1798330415,9340,2251,
+Qwen 2.5-VL 7B (local),few_shot,AAPL,2025,3,11,12,5,0.45454545454545453,0.0,0.5833333333333334,0.0,0.0,394538.99100003764,10362,1363,
+Qwen 2.5 3B (local),zero_shot,CAT,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,1800034.8004999105,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,CAT,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,1800012.910209014,0,0,ReadTimeout: timed out
+Llama 3.2 3B (local),zero_shot,CAT,2025,3,8,1,1,0.125,0.0,0.0,0.0,0.0,164788.63829106558,11216,771,
+Llama 3.2 3B (local),few_shot,CAT,2025,3,8,3,0,0.0,0.0,1.0,inf,0.0,173126.55200005975,12165,755,
+Qwen 2.5-VL 7B (local),zero_shot,CAT,2025,3,8,6,2,0.25,0.0,0.6666666666666666,0.0,0.0,354156.33404103573,11407,1059,
+Qwen 2.5-VL 7B (local),few_shot,CAT,2025,3,8,3,1,0.125,0.0,0.6666666666666666,0.0,0.0,305084.4317920273,12429,705,
+Qwen 2.5 3B (local),zero_shot,JNJ,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,1800016.46308403,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,JNJ,2025,3,6,7,0,0.0,0.14285714285714285,1.0,inf,0.0,220788.74962497503,15866,1322,
+Llama 3.2 3B (local),zero_shot,JNJ,2025,3,6,12,0,0.0,0.0,1.0,inf,0.0,295262.39583303686,14613,1422,
+Llama 3.2 3B (local),few_shot,JNJ,2025,3,6,4,0,0.0,0.0,1.0,inf,0.0,183907.9441250069,15562,523,
+Qwen 2.5-VL 7B (local),zero_shot,JNJ,2025,3,6,5,1,0.16666666666666666,0.0,0.8,0.0,0.0,452284.51554093044,14844,1114,
+Qwen 2.5-VL 7B (local),few_shot,JNJ,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,335551.4596250141,15866,518,JSONDecodeError: Expecting property name enclosed in double quotes: line 50 column 45 (char 1643)
+Qwen 2.5 3B (local),zero_shot,JPM,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,1800035.5110419914,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,JPM,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,1800012.4976669904,0,0,ReadTimeout: timed out
+Llama 3.2 3B (local),zero_shot,JPM,2025,3,11,6,1,0.09090909090909091,0.0,0.8333333333333334,0.0,0.0,180364.99249993358,11409,884,
+Llama 3.2 3B (local),few_shot,JPM,2025,3,11,1,1,0.09090909090909091,0.0,0.0,0.0,0.0,102928.10724989977,12358,178,
+Qwen 2.5-VL 7B (local),zero_shot,JPM,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,1067561.6595840547,11490,4894,JSONDecodeError: Unterminated string starting at: line 389 column 7 (char 21262)
+Qwen 2.5-VL 7B (local),few_shot,JPM,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,905830.3744579898,12512,3872,JSONDecodeError: Unterminated string starting at: line 267 column 23 (char 14868)
+Qwen 2.5 3B (local),zero_shot,MCD,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,1800017.3360420158,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,MCD,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,114445.50633395556,0,0,"JSONDecodeError: Expecting ',' delimiter: line 18 column 6 (char 1372)"
+Llama 3.2 3B (local),zero_shot,MCD,2025,3,6,2,1,0.16666666666666666,0.0,0.5,0.0,0.0,155193.31554195378,10687,779,
+Llama 3.2 3B (local),few_shot,MCD,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,115865.71233393624,11636,361,
+Qwen 2.5-VL 7B (local),zero_shot,MCD,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,1164850.7762920344,10749,5635,JSONDecodeError: Expecting value: line 746 column 7 (char 18449)
+Qwen 2.5-VL 7B (local),few_shot,MCD,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,996833.278791979,11771,4613,JSONDecodeError: Unterminated string starting at: line 150 column 40 (char 15244)
+Qwen 2.5 3B (local),zero_shot,MSFT,2025,3,10,0,0,0.0,0.0,0.0,inf,0.0,1800033.5620839614,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,MSFT,2025,3,10,0,0,0.0,0.0,0.0,inf,0.0,1800013.7112089433,0,0,ReadTimeout: timed out
+Llama 3.2 3B (local),zero_shot,MSFT,2025,3,10,1,1,0.1,0.0,0.0,0.0,0.0,121954.46145895403,10434,548,
+Llama 3.2 3B (local),few_shot,MSFT,2025,3,10,10,3,0.3,0.0,0.7,0.0,0.0,218751.84895808343,11383,1354,
+Qwen 2.5-VL 7B (local),zero_shot,MSFT,2025,3,10,7,4,0.4,0.14285714285714285,0.42857142857142855,0.0,0.0,347094.90445803385,10639,1215,
+Qwen 2.5-VL 7B (local),few_shot,MSFT,2025,3,10,0,0,0.0,0.0,0.0,inf,0.0,990111.6298340494,11661,4723,JSONDecodeError: Unterminated string starting at: line 129 column 6 (char 15078)
+Qwen 2.5 3B (local),zero_shot,NVDA,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,1800016.9397909194,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,NVDA,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,1800011.6743339458,0,0,ReadTimeout: timed out
+Llama 3.2 3B (local),zero_shot,NVDA,2025,3,8,3,1,0.125,0.0,0.6666666666666666,0.0,0.0,197317.96912499703,9681,1326,
+Llama 3.2 3B (local),few_shot,NVDA,2025,3,8,2,2,0.25,0.5,0.0,0.0,0.0,101952.15650007594,10630,359,
+Qwen 2.5-VL 7B (local),zero_shot,NVDA,2025,3,8,10,3,0.375,0.0,0.7,0.0,0.0,402770.1272079721,9804,1623,
+Qwen 2.5-VL 7B (local),few_shot,NVDA,2025,3,8,1,0,0.0,0.0,1.0,inf,0.0,386857.8900001012,10826,1520,
+Qwen 2.5 3B (local),zero_shot,PG,2025,3,7,6,0,0.0,0.0,1.0,inf,0.0,270820.30487502925,12222,2343,
+Qwen 2.5 3B (local),few_shot,PG,2025,3,7,6,0,0.0,1.0,1.0,inf,0.0,240496.34441698436,13244,1907,
+Llama 3.2 3B (local),zero_shot,PG,2025,3,7,5,0,0.0,0.0,1.0,inf,0.0,159861.3211249467,12121,728,
+Llama 3.2 3B (local),few_shot,PG,2025,3,7,2,0,0.0,1.0,1.0,inf,0.0,143649.99704190996,13070,415,
+Qwen 2.5-VL 7B (local),zero_shot,PG,2025,3,7,0,0,0.0,0.0,0.0,inf,0.0,886815.5212079873,12222,4162,JSONDecodeError: Expecting value: line 448 column 22 (char 16603)
+Qwen 2.5-VL 7B (local),few_shot,PG,2025,3,7,3,1,0.14285714285714285,0.0,0.6666666666666666,0.0,0.0,381099.8451249907,13244,1182,
+Qwen 2.5 3B (local),zero_shot,V,2025,3,5,0,0,0.0,0.0,0.0,inf,0.0,147664.4487499725,11538,961,
+Qwen 2.5 3B (local),few_shot,V,2025,3,5,6,1,0.2,0.3333333333333333,0.8333333333333334,0.0,0.0,147936.34941696655,12560,898,
+Llama 3.2 3B (local),zero_shot,V,2025,3,5,3,0,0.0,0.0,1.0,inf,0.0,143244.96887496207,11417,597,
+Llama 3.2 3B (local),few_shot,V,2025,3,5,0,0,0.0,0.0,0.0,inf,0.0,105201.14154100884,12366,202,
+Qwen 2.5-VL 7B (local),zero_shot,V,2025,3,5,10,1,0.2,0.0,0.9,0.0,0.0,372013.1079580169,11538,1276,
+Qwen 2.5-VL 7B (local),few_shot,V,2025,3,5,0,0,0.0,0.0,0.0,inf,0.0,834385.2684169542,12560,3824,"JSONDecodeError: Expecting ',' delimiter: line 364 column 34 (char 13303)"
+Qwen 2.5 3B (local),zero_shot,WMT,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,1800016.6008340893,0,0,ReadTimeout: timed out
+Qwen 2.5 3B (local),few_shot,WMT,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,1800012.3537500622,0,0,ReadTimeout: timed out
+Llama 3.2 3B (local),zero_shot,WMT,2025,3,6,10,3,0.5,0.0,0.7,0.0,0.0,186494.3280420266,12820,884,
+Llama 3.2 3B (local),few_shot,WMT,2025,3,6,2,1,0.16666666666666666,0.0,0.5,0.0,0.0,138804.7975000227,13769,434,
+Qwen 2.5-VL 7B (local),zero_shot,WMT,2025,3,6,11,2,0.3333333333333333,0.0,0.8181818181818182,0.0,0.0,603403.5342499847,12942,2441,
+Qwen 2.5-VL 7B (local),few_shot,WMT,2025,3,6,3,0,0.0,0.0,1.0,inf,0.0,291249.499916099,13964,652,
+Qwen 2.5 3B (local),tool_augmented,AAPL,2025,3,11,10,0,0.0,1.0,1.0,inf,0.0,64663.24195906054,1791,988,
+Llama 3.2 3B (local),tool_augmented,AAPL,2025,3,11,0,0,0.0,0.0,0.0,inf,0.0,127014.56662500277,8885,1006,
+Qwen 2.5-VL 7B (local),tool_augmented,AAPL,2025,3,11,12,6,0.5454545454545454,0.0,0.5,0.0,0.0,271020.14487504493,2679,1514,
+Qwen 2.5 3B (local),tool_augmented,CAT,2025,3,8,5,0,0.0,0.4,1.0,inf,0.0,318715.4567919206,13636,3665,
+Llama 3.2 3B (local),tool_augmented,CAT,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,142476.81220900267,8610,1181,
+Qwen 2.5-VL 7B (local),tool_augmented,CAT,2025,3,8,8,1,0.125,0.0,0.875,0.0,0.0,198030.21716699004,3037,1006,
+Qwen 2.5 3B (local),tool_augmented,JNJ,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,41387.02316698618,2018,484,
+Llama 3.2 3B (local),tool_augmented,JNJ,2025,3,6,1,0,0.0,0.0,1.0,inf,0.0,123780.24574997835,9815,861,
+Qwen 2.5-VL 7B (local),tool_augmented,JNJ,2025,3,6,7,1,0.16666666666666666,0.0,0.8571428571428571,0.0,0.0,237771.17399999406,2940,1276,
+Qwen 2.5 3B (local),tool_augmented,JPM,2025,3,11,13,4,0.36363636363636365,0.0,0.6923076923076923,0.0,0.0,216702.4930419866,2248,3111,
+Llama 3.2 3B (local),tool_augmented,JPM,2025,3,11,2,1,0.09090909090909091,0.0,0.5,0.0,0.0,132460.18458297476,8863,1067,
+Qwen 2.5-VL 7B (local),tool_augmented,JPM,2025,3,11,12,3,0.2727272727272727,0.0,0.75,0.0,0.0,238364.74545800593,2128,1380,
+Qwen 2.5 3B (local),tool_augmented,MCD,2025,3,6,5,0,0.0,1.0,1.0,inf,0.0,45112.90879093576,1791,607,
+Llama 3.2 3B (local),tool_augmented,MCD,2025,3,6,1,1,0.16666666666666666,0.0,0.0,0.0,0.0,52232.27512498852,4385,426,
+Qwen 2.5-VL 7B (local),tool_augmented,MCD,2025,3,6,5,1,0.16666666666666666,0.0,0.8,0.0,0.0,189876.85954093467,2609,1005,
+Qwen 2.5 3B (local),tool_augmented,MSFT,2025,3,10,0,0,0.0,0.0,0.0,inf,0.0,25105.102750007063,2461,297,
+Llama 3.2 3B (local),tool_augmented,MSFT,2025,3,10,0,0,0.0,0.0,0.0,inf,0.0,120141.19216694962,10443,784,
+Qwen 2.5-VL 7B (local),tool_augmented,MSFT,2025,3,10,8,4,0.4,0.0,0.5,0.0,0.0,213034.8735830048,2763,1125,
+Qwen 2.5 3B (local),tool_augmented,NVDA,2025,3,8,6,0,0.0,1.0,1.0,inf,0.0,49058.41995798983,1791,675,
+Llama 3.2 3B (local),tool_augmented,NVDA,2025,3,8,0,0,0.0,0.0,0.0,inf,0.0,105653.65029207896,9429,708,
+Qwen 2.5-VL 7B (local),tool_augmented,NVDA,2025,3,8,7,3,0.375,0.0,0.5714285714285714,0.0,0.0,232526.69270907063,2610,1266,
+Qwen 2.5 3B (local),tool_augmented,PG,2025,3,7,4,0,0.0,1.0,1.0,inf,0.0,39257.013167021796,1782,534,
+Llama 3.2 3B (local),tool_augmented,PG,2025,3,7,0,0,0.0,0.0,0.0,inf,0.0,126521.13329200074,9498,926,
+Qwen 2.5-VL 7B (local),tool_augmented,PG,2025,3,7,7,1,0.14285714285714285,0.0,0.8571428571428571,0.0,0.0,285515.16970898956,2759,1632,
+Qwen 2.5 3B (local),tool_augmented,V,2025,3,5,0,0,0.0,0.0,0.0,inf,0.0,21478.290832950734,1935,201,
+Llama 3.2 3B (local),tool_augmented,V,2025,3,5,1,0,0.0,0.0,1.0,inf,0.0,136645.20350005478,9588,1016,
+Qwen 2.5-VL 7B (local),tool_augmented,V,2025,3,5,7,0,0.0,0.0,1.0,inf,0.0,338649.9862080673,2176,1930,
+Qwen 2.5 3B (local),tool_augmented,WMT,2025,3,6,2,0,0.0,1.0,1.0,inf,0.0,38140.36670909263,1791,507,
+Llama 3.2 3B (local),tool_augmented,WMT,2025,3,6,0,0,0.0,0.0,0.0,inf,0.0,131073.78254109062,8879,1009,
+Qwen 2.5-VL 7B (local),tool_augmented,WMT,2025,3,6,2,0,0.0,0.5,1.0,inf,0.0,363342.96079096384,2392,2188,

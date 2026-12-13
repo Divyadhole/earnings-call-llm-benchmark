@@ -55,3 +55,7 @@ mlartifacts/
 
 # Cached transcripts (FMP content; do not redistribute)
 data/transcripts/
+
+# Raw model outputs quote transcript text
+data/benchmark_runs/*_raw.jsonl
+data/benchmark_runs/tool_augmented.csv
