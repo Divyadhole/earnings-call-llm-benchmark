@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
 
 from earnings_bench.evals.extractor import ExtractionResult, run_extraction
@@ -37,7 +38,7 @@ class BenchmarkRow:
 
 
 def run_grid(
-    transcripts: Iterable[tuple[str, int, int, str, date]],  # noqa: F821
+    transcripts: Iterable[tuple[str, int, int, str, date]],
     ground_truth: dict[tuple[str, int, int], ExtractionRecord],
     models: list[ModelSpec] | None = None,
     strategies: list[str] | None = None,
