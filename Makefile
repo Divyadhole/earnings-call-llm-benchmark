@@ -18,6 +18,13 @@ format:
 	ruff format src tests
 	ruff check --fix src tests
 
+hooks-install:
+	pip install pre-commit
+	pre-commit install
+
+hooks-run:
+	pre-commit run --all-files
+
 universe:
 	python -m earnings_bench.ingest.universe
 
