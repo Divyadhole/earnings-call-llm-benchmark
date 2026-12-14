@@ -25,8 +25,11 @@ jobs:
       - name: Generate drift reports
         run: |
           mkdir -p reports/evidently
-          # Hook in the real quarterly runner once W2+W3 data is populated.
-          echo "Drift generation runs here (see earnings_bench.ml.evidently_reports)."
+          if [[ -f data/ml/features_reference.csv && -f data/ml/features_current.csv ]]; then
+            earnings-bench drift-report --reference data/ml/features_reference.csv --current data/ml/features_current.csv
+          else
+            echo "No feature snapshots in data/ml/ yet; skipping drift report."
+          fi
 
       - name: Upload reports
         uses: actions/upload-artifact@v4

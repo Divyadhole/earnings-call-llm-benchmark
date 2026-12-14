@@ -2,15 +2,18 @@
 
 import pytest
 
-from earnings_bench.models.registry import REGISTRY, all_models, cost_usd, get_model
+from earnings_bench.models.registry import HOSTED, REGISTRY, all_models, cost_usd, get_model
 
 
-def test_registry_has_five_models() -> None:
-    assert len(REGISTRY) == 5
-
-
-def test_all_models_have_pricing() -> None:
+def test_default_grid_is_free_and_local() -> None:
+    assert len(REGISTRY) == 3
     for m in all_models():
+        assert m.is_local
+        assert m.input_price_per_mtok == 0 and m.output_price_per_mtok == 0
+
+
+def test_hosted_models_have_pricing() -> None:
+    for m in HOSTED.values():
         assert m.input_price_per_mtok > 0
         assert m.output_price_per_mtok > 0
 
@@ -29,5 +32,5 @@ def test_unknown_model() -> None:
 
 def test_model_ids_are_pinned() -> None:
     # Every model id must include a version/date suffix so runs are reproducible
-    for m in all_models():
+    for m in [*all_models(), *HOSTED.values()]:
         assert any(char.isdigit() for char in m.id), f"{m.id} is not version-pinned"

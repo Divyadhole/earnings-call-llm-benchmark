@@ -52,3 +52,10 @@ mlartifacts/
 # Jupyter
 .ipynb_checkpoints/
 *.ipynb_checkpoints
+
+# Cached transcripts (FMP content; do not redistribute)
+data/transcripts/
+
+# Raw model outputs quote transcript text
+data/benchmark_runs/*_raw.jsonl
+data/benchmark_runs/tool_augmented.csv

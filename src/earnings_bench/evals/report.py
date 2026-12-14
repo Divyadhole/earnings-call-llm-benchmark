@@ -25,6 +25,9 @@ class Leaderboard:
 
 
 def summarize(runs: pd.DataFrame) -> Leaderboard:
+    runs = runs.copy()
+    runs["failed"] = runs["error"].notna() if "error" in runs else False
+    runs["latency_s"] = runs["latency_ms"] / 1000.0 if "latency_ms" in runs else float("nan")
     overall = (
         runs.groupby(["model", "prompt_strategy"])
         .agg(
@@ -32,6 +35,8 @@ def summarize(runs: pd.DataFrame) -> Leaderboard:
             hallucination=("hallucination_rate", "mean"),
             cost_per_correct=("cost_per_correct", "mean"),
             cost_usd=("cost_usd", "sum"),
+            latency_s=("latency_s", "mean"),
+            failed=("failed", "sum"),
             n=("ticker", "count"),
         )
         .reset_index()
@@ -62,6 +67,22 @@ def summarize(runs: pd.DataFrame) -> Leaderboard:
 
 
 def to_markdown(board: Leaderboard, n_transcripts: int) -> str:
+    free = float(board.overall["cost_usd"].sum()) == 0.0
+    if free:
+        cost_line = "- **Cost:** every model ran locally, so all runs cost $0"
+        overall_cols = {"model": "Model", "prompt_strategy": "Strategy", "accuracy": "Accuracy",
+                        "hallucination": "Halluc. rate", "latency_s": "Avg seconds / run",
+                        "failed": "Failed runs", "n": "N runs"}
+        strat_cols = {"prompt_strategy": "Strategy", "accuracy": "Accuracy",
+                      "hallucination": "Halluc. rate"}
+    else:
+        cost_line = (f"- **Best cost-per-correct:** {board.best_cost[0]} ({board.best_cost[1]}) — "
+                     f"${board.best_cost[2]:.4f}")
+        overall_cols = {"model": "Model", "prompt_strategy": "Strategy", "accuracy": "Accuracy",
+                        "hallucination": "Halluc. rate", "cost_per_correct": "$ / correct",
+                        "cost_usd": "Total $", "n": "N runs"}
+        strat_cols = {"prompt_strategy": "Strategy", "accuracy": "Accuracy",
+                      "hallucination": "Halluc. rate", "cost_per_correct": "$ / correct"}
     lines = [
         "# Benchmark Results",
         "",
@@ -70,27 +91,19 @@ def to_markdown(board: Leaderboard, n_transcripts: int) -> str:
         f"- **Transcripts evaluated:** {n_transcripts}",
         f"- **Best accuracy:** {board.best_accuracy[0]} ({board.best_accuracy[1]}) — "
         f"{board.best_accuracy[2]:.1%}",
-        f"- **Best cost-per-correct:** {board.best_cost[0]} ({board.best_cost[1]}) — "
-        f"${board.best_cost[2]:.4f}",
+        cost_line,
         "",
         "## Overall leaderboard",
         "",
         _df_to_md(
             board.overall,
-            {
-                "model": "Model",
-                "prompt_strategy": "Strategy",
-                "accuracy": "Accuracy",
-                "hallucination": "Halluc. rate",
-                "cost_per_correct": "$ / correct",
-                "cost_usd": "Total $",
-                "n": "N runs",
-            },
+            overall_cols,
             fmt={
                 "accuracy": "{:.1%}",
                 "hallucination": "{:.1%}",
                 "cost_per_correct": "${:.4f}",
                 "cost_usd": "${:.2f}",
+                "latency_s": "{:.0f}",
             },
         ),
         "",
@@ -98,12 +111,7 @@ def to_markdown(board: Leaderboard, n_transcripts: int) -> str:
         "",
         _df_to_md(
             board.by_strategy,
-            {
-                "prompt_strategy": "Strategy",
-                "accuracy": "Accuracy",
-                "hallucination": "Halluc. rate",
-                "cost_per_correct": "$ / correct",
-            },
+            strat_cols,
             fmt={
                 "accuracy": "{:.1%}",
                 "hallucination": "{:.1%}",

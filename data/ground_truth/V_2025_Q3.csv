@@ -1,0 +1,6 @@
+record_type,ticker,fiscal_year,fiscal_quarter,metric_or_topic,value,value_low,value_high,currency,unit,yoy_change_pct,direction,segment_name,speaker_role,is_gaap,hedge_phrases,source_quote
+headline,V,2025,3,net_revenue,10.2,,,USD,billions,14,,,,,,"We delivered net revenue of $10.2 billion, up 14% year-over-year, and EPS was up 23% year-over-year."
+headline,V,2025,3,eps_growth_pct,23,,,USD,absolute,,,,,,,"We delivered net revenue of $10.2 billion, up 14% year-over-year, and EPS was up 23% year-over-year."
+segment,V,2025,3,revenue_growth_pct,,,,,absolute,9,up,Service revenue,,,,"Service revenue grew 9% year-over-year versus the 8% growth in Q2 constant dollar payments volume, helped by pricing and card benefits that more than offset the exchange rate drag."
+segment,V,2025,3,revenue_growth_pct,,,,,absolute,15,up,Data processing revenue,,,,Data processing revenue grew 15% versus 10% in processed transaction growth primarily due to pricing.
+segment,V,2025,3,revenue_growth_pct,,,,,absolute,14,up,International transaction revenue,,,,"International transaction revenue was up 14%, above the 11% increase in constant dollar cross-border volume, excluding intra-Europe, helped by elevated currency volatility and exchange rates, partially offset by hedging and mix."

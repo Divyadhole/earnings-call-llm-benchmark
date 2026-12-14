@@ -46,3 +46,41 @@ class ToolAugmentedPrompt(PromptStrategy):
     @staticmethod
     def tools() -> list[dict]:
         return [TOOL_SPEC]
+
+
+def retrieve_passage(transcript_text: str, query: str, max_results: int = 3) -> list[str]:
+    """BM25 over this transcript's chunks; the tool the model calls."""
+    import math
+    from collections import Counter
+
+    from earnings_bench.agent.datastore import _tokens
+    from earnings_bench.agent.rag import chunk_transcript
+
+    chunks = chunk_transcript(transcript_text)
+    if not chunks:
+        return []
+    tfs = [Counter(_tokens(c.text)) for c in chunks]
+    df: Counter[str] = Counter()
+    for tf in tfs:
+        df.update(tf.keys())
+    n = len(chunks)
+    avg = sum(sum(tf.values()) for tf in tfs) / n or 1.0
+    q = _tokens(query)
+    scored = []
+    for c, tf in zip(chunks, tfs, strict=True):
+        length = sum(tf.values()) or 1
+        s = 0.0
+        for t in q:
+            f = tf.get(t, 0)
+            if f:
+                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+                s += idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * length / avg))
+        if s > 0:
+            scored.append((s, c.position, c.text))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    try:
+        k = int(float(max_results))
+    except (TypeError, ValueError):
+        k = 3
+    k = max(3, min(k, 6))
+    return [text for _, _, text in scored[:k]]

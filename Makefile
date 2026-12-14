@@ -5,7 +5,7 @@ install:
 	pip install -e ".[dev]"
 
 install-all:
-	pip install -e ".[dev,dbt,llm,agent,ml]"
+	pip install -e ".[dev,dbt,llm,agent,ml,dashboard]"
 
 test:
 	pytest -v
@@ -41,10 +41,13 @@ dashboard:
 	streamlit run src/earnings_bench/dashboard/app.py
 
 drift-report:
-	python -c "from earnings_bench.ml.evidently_reports import quarterly_drift_report; print('Call with (reference, current) DataFrames.')"
+	earnings-bench drift-report --reference data/ml/features_reference.csv --current data/ml/features_current.csv
 
-reproduce: install-all dbt-run test
-	@echo "Reproduction target — extend to run benchmark + agent eval + ML training."
+reproduce: install-all test
+	earnings-bench run-benchmark
+	earnings-bench report
+	earnings-bench eval-agent
+	@echo "Benchmark, report and agent eval done. ML: earnings-bench train-price-direction --features ... --labels ..."
 
 launch-check:
 	bash scripts/launch.sh
