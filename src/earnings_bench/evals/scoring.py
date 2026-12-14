@@ -11,7 +11,8 @@ file without commentary rows doesn't penalise models for extracting commentary.
 Metrics:
   - accuracy (recall):   fraction of ground-truth rows the model recovered
   - hallucination_rate:  fraction of scored predicted rows containing a number
-                         that appears nowhere in the transcript (fabricated).
+                         that does not appear in the transcript near a word of
+                         the row's metric or segment name (fabricated).
                          Without transcript text, falls back to unmatched_rate.
   - unmatched_rate:      fraction of scored predicted rows with no ground-truth
                          match (includes true-but-unlabelled facts)
@@ -40,6 +41,7 @@ Fact = HeadlineNumber | GuidanceRange | SegmentResult | ManagementCommentary
 _UNIT_SCALE = {"absolute": 1, "thousands": 10**3, "millions": 10**6, "billions": 10**9}
 _SYNONYMS = {
     "sales": "revenue", "revenues": "revenue", "net_revenue": "revenue", "earnings_per_share": "eps",
+    "profit_per_share": "eps",
     "comparable": "comp", "comps": "comp", "margin_pct": "margin", "percentage": "pct", "percent": "pct",
     "capital_expenditures": "capex", "nii": "net_interest_income",
 }
@@ -80,9 +82,17 @@ def _close_any_scale(a: Decimal | None, b: Decimal | None) -> bool:
     return any(_close(a, b * Decimal(m)) or _close(a * Decimal(m), b) for m in (1, 10**3, 10**6, 10**9))
 
 
+def _unit_name(u) -> str:
+    return str(getattr(u, "value", u) or "absolute")
+
+
 def _same_unit_or_close(gv: Decimal | None, pv: Decimal | None, gu, pu) -> bool:
-    """Equal after unit scaling, or equal as bare numbers (models often drop the unit)."""
-    return _close(_scaled(pv, pu), _scaled(gv, gu)) or _close(pv, gv)
+    """Equal after unit scaling. A bare-number match also counts, but only when the
+    model gave no unit ('absolute', its default): models often drop the unit, but a
+    prediction that *states* a different unit (94 millions vs 94 billions) is wrong."""
+    if _close(_scaled(pv, pu), _scaled(gv, gu)):
+        return True
+    return _unit_name(pu) == "absolute" and _close(pv, gv)
 
 
 def _matches(gt: Fact, pred: Fact) -> bool:
@@ -127,22 +137,48 @@ def _numbers(f: Fact) -> list[Decimal]:
     return []
 
 
-def _in_text(v: Decimal, text: str) -> bool:
-    """Does the number appear in the transcript (with or without thousands separators)?"""
+CONTEXT_CHARS = 400  # how close a number must sit to its metric's words to count as grounded
+
+
+def _positions(v: Decimal, flat: str) -> list[int]:
+    """Where the number appears in comma-free text (with or without trailing zeros)."""
     s = f"{abs(v).normalize():f}"
-    variants = {s, f"{abs(v):,.0f}"} if v == v.to_integral_value() else {s}
+    variants = {s}
     if "." in s:  # 94.0 said as "94"
         variants.add(s.rstrip("0").rstrip("."))
-    flat = text.replace(",", "")
-    return any(re.search(rf"(?<![\d.]){re.escape(x.replace(',', ''))}(?![\d])", flat) for x in variants)
+    return [m.start() for x in variants
+            for m in re.finditer(rf"(?<![\d.]){re.escape(x)}(?![\d]|\.\d)", flat)]
+
+
+def _in_text(v: Decimal, text: str) -> bool:
+    """Does the number appear anywhere in the text (with or without thousands separators)?"""
+    return bool(_positions(v, text.replace(",", "")))
+
+
+def _label_tokens(f: Fact) -> set[str]:
+    if isinstance(f, SegmentResult):
+        return _tokens(f.segment_name) | _tokens(f.metric)
+    return _tokens(getattr(f, "metric", None) or getattr(f, "topic", None))
 
 
 def is_fabricated(f: Fact, transcript_text: str) -> bool:
     """A number counts as grounded if it, or the same amount in another unit
-    (94000000000 vs "94 billion"), appears in the transcript."""
+    (94000000000 vs "94 billion"), appears in the transcript within CONTEXT_CHARS
+    of a word from the row's metric or segment name. Requiring that context stops
+    small invented numbers (a 2% here, a 15 there) passing just because the same
+    digits occur somewhere in an hour-long call."""
+    flat = transcript_text.replace(",", "")
+    labels = _label_tokens(f)
+
+    def near_label(pos: int) -> bool:
+        if not labels:
+            return True
+        window = flat[max(0, pos - CONTEXT_CHARS): pos + CONTEXT_CHARS]
+        return bool(labels & _tokens(window))
+
     def grounded(v: Decimal) -> bool:
         cands = [v] + [v / Decimal(d) for d in (10**3, 10**6, 10**9) if abs(v) >= d]
-        return any(_in_text(c, transcript_text) for c in cands)
+        return any(near_label(p) for c in cands for p in _positions(c, flat))
 
     return any(not grounded(v) for v in _numbers(f))
 

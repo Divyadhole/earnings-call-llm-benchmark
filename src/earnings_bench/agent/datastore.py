@@ -167,12 +167,51 @@ class DataStore:
         ]
 
 
+def _norm(text: str) -> str:
+    return text.lower().replace("-", "_").replace(" ", "_")
+
+
+def metric_key(row: dict[str, Any]) -> str:
+    """The row's full metric name: 'services_revenue' for a segment row, 'net_income' for a headline."""
+    have = _norm(row.get("metric") or "")
+    seg = _norm(row.get("segment_name") or "")
+    return f"{seg}_{have}" if seg else have
+
+
+def metric_match_rank(metric: str, row: dict[str, Any]) -> int | None:
+    """How well a row fits the requested metric: 0 exact, 1 whole-word part, 2 substring, None no match.
+
+    'income' is only a part of 'net_income' and 'operating_income', so callers
+    that need one series should keep the best-ranked metric_key, not any match.
+    """
+    want = _norm(metric)
+    have = _norm(row.get("metric") or "")
+    key = metric_key(row)
+    if want in (have, key):
+        return 0
+    if re.search(rf"(^|_){re.escape(want)}(_|$)", key):
+        return 1
+    if want in key:
+        return 2
+    return None
+
+
+def best_metric_rows(metric: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only rows of the single best-matching metric_key.
+
+    Ties go to the shortest key ('revenue' over 'services_revenue'), then
+    alphabetically, so the choice is deterministic.
+    """
+    ranked = [(metric_match_rank(metric, r), metric_key(r), r) for r in rows]
+    ranked = [x for x in ranked if x[0] is not None]
+    if not ranked:
+        return []
+    _, best_key, _ = min(ranked, key=lambda x: (x[0], len(x[1]), x[1]))
+    return [r for _, k, r in ranked if k == best_key]
+
+
 def _metric_matches(metric: str, row: dict[str, Any]) -> bool:
-    want = metric.lower().replace(" ", "_")
-    have = (row.get("metric") or "").lower().replace(" ", "_")
-    seg = (row.get("segment_name") or "").lower().replace(" ", "_")
-    combined = f"{seg}_{have}" if seg else have
-    return want in (have, combined) or want in combined
+    return metric_match_rank(metric, row) is not None
 
 
 @lru_cache(maxsize=1)

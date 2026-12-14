@@ -39,7 +39,8 @@ Optional settings:
 
 ```
 OLLAMA_HOST=http://localhost:11434
-OLLAMA_NUM_CTX=16384          # context window; transcripts are ~10-15k tokens
+# OLLAMA_NUM_CTX=24576        # optional fixed context window; by default each call is sized to
+                              # its prompt + a 6,144-token answer budget (max 32,768)
 AGENT_MODEL=ollama/qwen2.5:3b
 ```
 

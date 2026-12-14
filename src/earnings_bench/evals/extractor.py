@@ -61,8 +61,12 @@ def run_extraction(
             if strategy.name == "tool_augmented":
                 raw, in_tok, out_tok = _run_tool_loop(model, strategy, messages, transcript_text)
             else:
-                out = ollama_client.chat(model.id, messages, json_mode=True)
+                out = ollama_client.chat(model.id, messages, json_mode=True, max_ctx=_max_ctx(model))
                 raw, in_tok, out_tok = out.content, out.input_tokens, out.output_tokens
+        elif strategy.name == "tool_augmented":
+            # The hosted path has no tool loop yet; without one the model would see
+            # neither the transcript nor a tool and could only invent figures.
+            raise NotImplementedError("tool_augmented is only implemented for local (Ollama) models")
         else:
             resp = completion(
                 model=model.id,
@@ -98,6 +102,30 @@ def run_extraction(
 
 
 MAX_TOOL_ROUNDS = 6
+LOCAL_CTX_CAP = 32_768  # keeps a 7B model's KV cache within a 16 GB laptop
+
+
+def _max_ctx(model: ModelSpec) -> int:
+    return min(model.context_window, LOCAL_CTX_CAP)
+
+
+def _call_tool(transcript_text: str, call: Any) -> str:
+    """Run one retrieve_passage call. Bad arguments become an error message for the
+    model, not an exception that would throw away the whole extraction."""
+    import json
+
+    from earnings_bench.prompts.tool_augmented import retrieve_passage
+
+    try:
+        args = json.loads(call.function.arguments or "{}")
+        if not isinstance(args, dict):
+            raise ValueError("arguments must be a JSON object")
+        if call.function.name != "retrieve_passage":
+            raise ValueError(f"unknown tool {call.function.name!r}; use retrieve_passage")
+        hits = retrieve_passage(transcript_text, str(args.get("query") or ""), args.get("max_results", 3))
+    except Exception as e:  # noqa: BLE001 — report back to the model and keep going
+        return f"Tool error: {type(e).__name__}: {e}"
+    return "\n\n".join(hits) or "No matching passage."
 
 
 def _run_tool_loop(
@@ -107,15 +135,15 @@ def _run_tool_loop(
 
     The model never sees the whole transcript: only what it retrieves.
     """
-    import json
-
     from earnings_bench.models import ollama_client
     from earnings_bench.prompts.tool_augmented import retrieve_passage
 
+    max_ctx = _max_ctx(model)
     msgs: list[dict] = list(messages)
     in_tok = out_tok = 0
     for _ in range(MAX_TOOL_ROUNDS if model.supports_tools else 0):
-        out = ollama_client.chat(model.id, msgs, tools=strategy.tools())  # type: ignore[attr-defined]
+        out = ollama_client.chat(model.id, msgs, tools=strategy.tools(),  # type: ignore[attr-defined]
+                                 max_ctx=max_ctx)
         in_tok += out.input_tokens
         out_tok += out.output_tokens
         if not out.tool_calls:
@@ -124,10 +152,7 @@ def _run_tool_loop(
             {"function": {"name": c.function.name, "arguments": c.function.arguments}}
             for c in out.tool_calls]})
         for c in out.tool_calls:
-            args = json.loads(c.function.arguments or "{}")
-            hits = retrieve_passage(transcript_text, str(args.get("query", "")),
-                                    args.get("max_results", 3))
-            msgs.append({"role": "tool", "content": "\n\n".join(hits) or "No matching passage."})
+            msgs.append({"role": "tool", "content": _call_tool(transcript_text, c)})
     if not model.supports_tools:
         # No tool calling: retrieve once per section of the schema instead.
         hits = []
@@ -137,5 +162,5 @@ def _run_tool_loop(
         msgs.append({"role": "user", "content": "Retrieved passages:\n\n" + "\n\n".join(hits)})
     msgs.append({"role": "user", "content": "Now return the final JSON object only, using only "
                                             "figures from the retrieved passages."})
-    out = ollama_client.chat(model.id, msgs, json_mode=True)
+    out = ollama_client.chat(model.id, msgs, json_mode=True, max_ctx=max_ctx)
     return out.content, in_tok + out.input_tokens, out_tok + out.output_tokens

@@ -52,11 +52,16 @@ def _get_extracted_facts(ticker: str, period: str | None = None,
 
 def _compute_yoy_change(ticker: str, metric: str, periods: int = 4) -> dict[str, Any]:
     """YoY % change for each of the most recent `periods` quarters that have a prior-year value."""
+    from earnings_bench.agent.datastore import best_metric_rows
+
     rows = [r for r in _store().find_facts(ticker=ticker, metric=metric)
             if r["record_type"] in ("headline", "segment") and _to_float(r.get("value")) is not None]
     if any(r["record_type"] == "headline" for r in rows):  # don't mix segment values into a company series
         rows = [r for r in rows if r["record_type"] == "headline"]
-    by_period = {(r["fiscal_year"], r["fiscal_quarter"]): r for r in rows}
+    rows = best_metric_rows(metric, rows)  # one metric only: 'income' must not mix net and operating income
+    by_period: dict[tuple[int, int], dict[str, Any]] = {}
+    for r in rows:
+        by_period.setdefault((r["fiscal_year"], r["fiscal_quarter"]), r)
     series = []
     for (fy, fq) in sorted(by_period, reverse=True):
         cur = by_period[(fy, fq)]
@@ -74,13 +79,20 @@ def _compute_yoy_change(ticker: str, metric: str, periods: int = 4) -> dict[str,
 
 def _compare_peers(tickers: list[str], metric: str, period: str) -> list[dict[str, Any]]:
     """Peer-benchmark comparison across tickers for one metric and period."""
+    from earnings_bench.agent.datastore import best_metric_rows
+
     p = _period(period)
     out = []
     for t in tickers:
-        rows = _store().find_facts(ticker=t, period=p, metric=metric)
+        rows = best_metric_rows(metric, _store().find_facts(ticker=t, period=p, metric=metric))
+        # company-level figure first, then the most recent period (matters when `period` didn't parse)
+        rows.sort(key=lambda r: (r["record_type"] != "headline", -r["fiscal_year"], -r["fiscal_quarter"]))
         if rows:
             r = rows[0]
-            out.append({"ticker": t.upper(), "metric": metric, "value": _to_float(r.get("value")),
+            out.append({"ticker": t.upper(), "metric": r.get("metric") or metric,
+                        "segment_name": r.get("segment_name") or None,
+                        "fiscal_year": r["fiscal_year"], "fiscal_quarter": r["fiscal_quarter"],
+                        "value": _to_float(r.get("value")),
                         "unit": r.get("unit"), "yoy_change_pct": _to_float(r.get("yoy_change_pct")),
                         "source_quote": r.get("source_quote", "")})
         else:

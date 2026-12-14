@@ -78,5 +78,9 @@ def retrieve_passage(transcript_text: str, query: str, max_results: int = 3) -> 
         if s > 0:
             scored.append((s, c.position, c.text))
     scored.sort(key=lambda x: (-x[0], x[1]))
-    k = max(3, min(int(max_results or 3), 6))
+    try:
+        k = int(float(max_results))
+    except (TypeError, ValueError):
+        k = 3
+    k = max(3, min(k, 6))
     return [text for _, _, text in scored[:k]]

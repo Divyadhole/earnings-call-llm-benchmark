@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from abc import ABC, abstractmethod
 
 from pydantic import ValidationError
@@ -107,17 +108,38 @@ def _normalize(obj):
         out[key] = _normalize(v)
     div = _UNIT_DIVISOR.get(out.get("unit") or "")
     if div:
+        quote = str(out.get("source_quote") or "").replace(",", "")
         for nk in ("value", "low", "high", "point"):
             try:
                 n = float(out.get(nk))  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 continue
-            if n >= div:
+            if _is_raw_count(n, div, quote):
                 out[nk] = f"{n / div:g}"
     for pk in ("period", "target_period"):
         if pk in out and not isinstance(out[pk], dict):
             del out[pk]
     return out
+
+
+def _is_raw_count(n: float, div: int, quote: str) -> bool:
+    """Did the model write a raw count ('94000000000') next to a unit word ('billions')?
+
+    Only then is dividing a formatting fix. A large value can be legitimate
+    (1,500 thousand subscribers), so when the quote is available it decides:
+    rescale only if the quote has the scaled number and not the raw one.
+    Without a quote, rescale only values of a million or more, which are
+    almost never meant as "N thousands/millions/billions".
+    """
+    if n < div:
+        return False
+    scaled = f"{n / div:g}"
+    raw = f"{n:.0f}" if n == int(n) else f"{n:g}"
+    if quote:
+        def has(x: str) -> bool:
+            return bool(x) and re.search(rf"(?<![\d.]){re.escape(x)}(?![\d]|\.\d)", quote) is not None
+        return has(scaled) and not has(raw)
+    return n >= 1e6
 
 
 def _strip_fences(text: str) -> str:

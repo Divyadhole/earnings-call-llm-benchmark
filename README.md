@@ -10,25 +10,25 @@ Everything runs **free and locally** by default: open models through [Ollama](ht
 
 | Model | Strategy | Accuracy | Made-up rate | Seconds / run | Failed runs |
 | --- | --- | --- | --- | --- | --- |
-| Qwen 2.5-VL 7B | zero-shot | **24.5%** | 1.4% | 622 | 3 |
-| Qwen 2.5-VL 7B | tool-augmented | 21.9% | 5.0% | 257 | 0 |
-| Llama 3.2 3B | zero-shot | 12.9% | 0.0% | 181 | 0 |
-| Qwen 2.5 3B | few-shot | 8.4% | 15.8% | 1000 | 6 |
-| Llama 3.2 3B | few-shot | 8.1% | 15.0% | 137 | 0 |
-| Qwen 2.5-VL 7B | few-shot | 7.2% | 0.0% | 582 | 5 |
-| Qwen 2.5 3B | zero-shot | 4.5% | 2.9% | 1309 | 7 |
-| Qwen 2.5 3B | tool-augmented | 3.6% | 54.0% | 86 | 0 |
-| Llama 3.2 3B | tool-augmented | 2.6% | 0.0% | 120 | 0 |
+| Qwen 2.5-VL 7B | zero-shot | **24.5%** | 5.3% | 698 | 3 |
+| Qwen 2.5-VL 7B | tool-augmented | 22.2% | 5.0% | 251 | 0 |
+| Llama 3.2 3B | zero-shot | 12.9% | 5.7% | 179 | 0 |
+| Qwen 2.5-VL 7B | few-shot | 10.6% | 11.0% | 726 | 3 |
+| Qwen 2.5 3B | few-shot | 8.4% | 14.4% | 445 | 7 |
+| Llama 3.2 3B | few-shot | 8.1% | 15.0% | 132 | 0 |
+| Qwen 2.5 3B | tool-augmented | 3.6% | 54.8% | 88 | 0 |
+| Qwen 2.5 3B | zero-shot | 3.6% | 2.9% | 470 | 7 |
+| Llama 3.2 3B | tool-augmented | 2.6% | 5.0% | 122 | 0 |
 
 What it shows:
 
-- **Size matters most.** The 7B model finds about twice as many facts as either 3B model.
-- **Tool-augmented retrieval only pays off at 7B.** It keeps nearly the same accuracy, runs 2–3× faster and never fails. The 3B models search badly (e.g. just "AAPL"); Qwen 3B then makes up over half its figures.
-- **Few-shot examples hurt every model** here; with a 16k context they crowd out the transcript.
-- **Small models fail outright** fairly often: runaway generation (30-minute timeouts) or broken JSON. Failed runs count as zero.
+- **Size matters most.** The 7B model finds about twice as many facts as either 3B model. On the 7 calls where it finished, zero-shot Qwen-VL 7B found 35% of the facts.
+- **Tool-augmented retrieval only pays off at 7B.** It keeps nearly the same accuracy, runs about 3× faster and never fails, because its prompts are short. The 3B models search badly (e.g. just "AAPL"); Qwen 3B then makes up over half its figures.
+- **Few-shot examples hurt every model.** This holds even now that every prompt has room for the answer, so it is not a context-size artefact.
+- **Small models often never finish.** 19 of 90 runs kept generating until the 6,144-token output cap, and 1 returned broken JSON; Qwen 2.5 3B failed 14 of its 20 transcript-in-prompt runs this way. Failed runs count as zero.
 - Hypothesis H3 ("tool use cuts hallucination by more than half") does **not** hold for these small local models.
 
-Accuracy here is recall against the hand-checked facts. Matching is by content, not wording: numbers must agree within 0.5% (unit-aware), and metric names must overlap. A figure counts as made up when the number does not appear anywhere in the transcript. See [docs/methodology.md](docs/methodology.md).
+Accuracy here is recall against the hand-checked facts. Matching is by content, not wording: numbers must agree within 0.5% (unit-aware), and metric names must overlap. A figure counts as made up when the number does not appear in the transcript near a word from its metric's name. See [docs/methodology.md](docs/methodology.md).
 
 ## Three layers
 

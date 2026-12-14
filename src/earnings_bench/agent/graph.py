@@ -59,7 +59,8 @@ def _llm_enabled() -> bool:
     if _agent_model().startswith("ollama/"):
         from earnings_bench.models import ollama_client
 
-        return ollama_client.is_running()
+        # The model must be pulled too: a running server without it would 404 mid-question.
+        return ollama_client.is_running() and ollama_client.has_model(_agent_model())
     try:
         import litellm  # noqa: F401
     except ImportError:
